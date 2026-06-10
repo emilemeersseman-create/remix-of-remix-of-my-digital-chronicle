@@ -1,0 +1,99 @@
+export type Role = "user" | "assistant" | "system";
+
+export type Pace = "destitute" | "glacial" | "grounded" | "brisk" | "legendary";
+
+export const PACE_OPTIONS: { id: Pace; label: string; blurb: string }[] = [
+  { id: "destitute", label: "Destitute", blurb: "Generational poverty. Survival is the goal. Most lifetimes end no richer than they began." },
+  { id: "glacial", label: "Glacial", blurb: "Punishingly historical. Generations to build a fortune. Setbacks are common." },
+  { id: "grounded", label: "Grounded", blurb: "Realistic. Wealth compounds slowly through patient work and a few breaks." },
+  { id: "brisk", label: "Brisk", blurb: "Novelistic. Years, not decades. Bold moves pay off if you take real risks." },
+  { id: "legendary", label: "Legendary", blurb: "Arcade. You ascend quickly. Luck favors you. For power-fantasy runs." },
+];
+
+export const PACE_GUIDANCE: Record<Pace, string> = {
+  destitute:
+    "PACING: DESTITUTE. The player begins in real, historically-accurate poverty: a serf, a labourer, a fisherman's child, an indentured apprentice, a tenant farmer one bad harvest from ruin. Income is hand-to-mouth; almost everything earned is consumed by rent, tithes, food, illness, and tax. Saving a single coin is an event. Bad luck is constant: blight, accidents, conscription, dishonest masters, broken tools, sick children, exploitative landlords, debt that compounds faster than wages. A LIFETIME of brutal labour might only buy a slightly less wretched position for one's children. Climbing out of this station should require MULTIPLE GENERATIONS — when the current character dies (of disease, war, exhaustion, childbirth, accident), continue with their heir, who inherits the family's accumulated tiny gains, debts, reputation and grudges. Never let the player vault into the merchant or gentry class within a single lifetime; even reaching the lower artisan class is a multi-generation triumph. Frame each turn with the weight of subsistence: hunger, cold, fatigue, the price of bread, the watching eyes of those above them.",
+  glacial:
+    "PACING: GLACIAL. Wealth grows only through years of grinding labor, inheritance, or rare windfalls. A successful merchant in this era might double their capital over a DECADE, not a year. Most ventures yield modest returns; many fail outright. Reverses (bad harvests, shipwrecks, plagues, wars, defaulting clients, taxation, theft, fraud, family obligations) should occur regularly and bite hard. The player should NEVER become the richest person in the room, let alone the world, without decades of in-world time and dramatic, earned reversals. Apply heavy friction: bribes, guild dues, lost ships, dishonest partners. Be willing to shrink the player's net worth.",
+  grounded:
+    "PACING: GROUNDED. Wealth compounds at a believable historical rate (single-digit annual returns are typical; double-digit is exceptional). A clever, well-positioned operator can build a serious fortune over 10–25 in-world years. Setbacks happen often enough to matter — perhaps one meaningful reverse every few in-world months. Do not let the player snowball into world-historic riches inside a handful of years; if their actions trend that way, introduce credible obstacles (rivals, political shifts, lawsuits, market crashes, family crises).",
+  brisk:
+    "PACING: BRISK. Novelistic pacing — bold, well-reasoned moves pay off within months to a few years. The player can become regionally significant in 5–10 in-world years, but global prominence still takes a full lifetime arc. Maintain consequence: every big win should plant the seed of a future threat (rivals, enemies, regulatory backlash). Avoid runaway compounding without earned drama.",
+  legendary:
+    "PACING: LEGENDARY. Power-fantasy mode. Schemes succeed often, luck breaks the player's way, and ascension is fast. Still keep the world coherent — name real rivals, factions and historical events — but do not throttle growth. Reserve setbacks for moments of high drama.",
+};
+
+
+export interface ChatMessage {
+  id: string;
+  role: Role;
+  content: string;
+  ts: number;
+}
+
+export interface LedgerEntry {
+  label: string;
+  value: string; // free-form: "£12,000", "120 ducats", etc.
+  note?: string;
+}
+
+/** A single character's life within a multi-generation chronicle. */
+export interface GenerationEntry {
+  name: string;
+  relation: string; // "founder", "eldest son of X", "granddaughter of Y"
+  bornYear: string;
+  diedYear?: string;
+  notes: string; // one-line legacy
+}
+
+export interface WorldState {
+  netWorth: string;
+  currency: string;
+  /** Recurring income (per period). Listed BEFORE expenses and net worth for correct mental accounting. */
+  incomeStreams: LedgerEntry[];
+  /** Recurring expenses (rent, food, tithes, wages paid out, debt service). */
+  expenses: LedgerEntry[];
+  assets: LedgerEntry[];
+  liabilities: LedgerEntry[];
+  relationships: LedgerEntry[]; // key people / factions and standing
+  keyFacts: string[]; // durable lore the AI must remember
+  /** Permanent dated chronicle of major events. Append-only. The AI's long-term memory. */
+  chronicle: string[];
+  /** Lineage of characters the player has inhabited (for generational play). */
+  generations: GenerationEntry[];
+  currentDate: string; // in-world date
+  location: string;
+}
+
+export interface Campaign {
+  id: string;
+  title: string;
+  setup: {
+    persona: string;
+    era: string;
+    setting: string;
+    tone: string;
+    pace: Pace;
+  };
+  createdAt: number;
+  updatedAt: number;
+  messages: ChatMessage[];
+  summary: string;
+  summarizedThrough: number;
+  world: WorldState;
+}
+
+export const emptyWorld = (): WorldState => ({
+  netWorth: "Unknown",
+  currency: "",
+  incomeStreams: [],
+  expenses: [],
+  assets: [],
+  liabilities: [],
+  relationships: [],
+  keyFacts: [],
+  chronicle: [],
+  generations: [],
+  currentDate: "",
+  location: "",
+});
