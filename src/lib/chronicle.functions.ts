@@ -157,6 +157,7 @@ export const playTurn = createServerFn({ method: "POST" })
 
     if (res.status === 429) throw new Error("RATE_LIMIT");
     if (res.status === 402) throw new Error("PAYMENT_REQUIRED");
+    if (res.status === 403) throw new Error("FORBIDDEN");
     if (!res.ok) throw new Error(`AI gateway error: ${res.status}`);
 
     const json = await res.json();
