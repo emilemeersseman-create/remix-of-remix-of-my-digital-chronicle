@@ -152,6 +152,7 @@ export function ChatView({ campaign, onUpdate }: Props) {
       const msg = e instanceof Error ? e.message : "Something went wrong.";
       if (msg.includes("RATE_LIMIT")) setError("You're sending turns too quickly. Wait a moment and try again.");
       else if (msg.includes("PAYMENT_REQUIRED")) setError("AI credits exhausted. Add credits in Settings → Workspace → Usage.");
+      else if (isTransientReload(e)) setError("The connection hiccuped while reloading. Please try that action again.");
       else setError(msg);
     } finally {
       setLoading(false);
