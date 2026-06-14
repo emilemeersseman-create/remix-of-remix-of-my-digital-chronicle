@@ -81,15 +81,17 @@ export function ChatView({ campaign, onUpdate }: Props) {
         ? []
         : tail.slice(0, -1).map((m) => ({ role: m.role, content: m.content }));
 
-      const { narration } = await runTurn({
-        data: {
-          setup: working.setup,
-          summary: working.summary,
-          world: working.world,
-          recentMessages: recent,
-          userMessage: userText,
-        },
-      });
+      const { narration } = await withRetry(() =>
+        runTurn({
+          data: {
+            setup: working.setup,
+            summary: working.summary,
+            world: working.world,
+            recentMessages: recent,
+            userMessage: userText,
+          },
+        }),
+      );
 
       const aiMsg: ChatMessage = {
         id: crypto.randomUUID(),
