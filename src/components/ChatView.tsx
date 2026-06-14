@@ -22,6 +22,24 @@ export function ChatView({ campaign, onUpdate }: Props) {
   const runTurn = useServerFn(playTurn);
   const runCompress = useServerFn(compressAndUpdate);
 
+  // The dev server occasionally returns its HMR reload page (FORCE_RELOAD HTML)
+  // instead of JSON while Vite is re-optimizing deps. Detect that so we can
+  // retry transparently instead of surfacing raw HTML to the player.
+  const isTransientReload = (e: unknown) => {
+    const msg = e instanceof Error ? e.message : String(e ?? "");
+    return msg.includes("FORCE_RELOAD") || msg.includes("<html") || msg.includes("Unexpected token");
+  };
+
+  async function withRetry<T>(fn: () => Promise<T>): Promise<T> {
+    try {
+      return await fn();
+    } catch (e) {
+      if (!isTransientReload(e)) throw e;
+      await new Promise((r) => setTimeout(r, 800));
+      return await fn();
+    }
+  }
+
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
   }, [campaign.messages.length, loading]);
@@ -63,15 +81,17 @@ export function ChatView({ campaign, onUpdate }: Props) {
         ? []
         : tail.slice(0, -1).map((m) => ({ role: m.role, content: m.content }));
 
-      const { narration } = await runTurn({
-        data: {
-          setup: working.setup,
-          summary: working.summary,
-          world: working.world,
-          recentMessages: recent,
-          userMessage: userText,
-        },
-      });
+      const { narration } = await withRetry(() =>
+        runTurn({
+          data: {
+            setup: working.setup,
+            summary: working.summary,
+            world: working.world,
+            recentMessages: recent,
+            userMessage: userText,
+          },
+        }),
+      );
 
       const aiMsg: ChatMessage = {
         id: crypto.randomUUID(),
@@ -132,6 +152,7 @@ export function ChatView({ campaign, onUpdate }: Props) {
       const msg = e instanceof Error ? e.message : "Something went wrong.";
       if (msg.includes("RATE_LIMIT")) setError("You're sending turns too quickly. Wait a moment and try again.");
       else if (msg.includes("PAYMENT_REQUIRED")) setError("AI credits exhausted. Add credits in Settings → Workspace → Usage.");
+      else if (isTransientReload(e)) setError("The connection hiccuped while reloading. Please try that action again.");
       else setError(msg);
     } finally {
       setLoading(false);
