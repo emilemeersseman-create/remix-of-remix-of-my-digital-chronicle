@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { Campaign, Pace } from "@/lib/types";
 import { PACE_OPTIONS } from "@/lib/types";
 import { storage } from "@/lib/storage";
@@ -12,11 +12,61 @@ interface Props {
   onUpdate: (c: Campaign) => void;
 }
 
+function downloadBlob(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 30_000);
+}
+
+function safeFilename(title: string) {
+  const base = title.replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "").toLowerCase();
+  return `chronicle-${base || "campaign"}.json`;
+}
+
 export function CampaignHeader({ campaign, allCampaigns, onSwitch, onNew, onDelete, onUpdate }: Props) {
   const [open, setOpen] = useState(false);
   const [paceOpen, setPaceOpen] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const currentPace = PACE_OPTIONS.find((p) => p.id === campaign.setup.pace) ?? PACE_OPTIONS[1];
+
+  const exportCampaign = () => {
+    const blob = new Blob([JSON.stringify(campaign, null, 2)], {
+      type: "application/json;charset=utf-8",
+    });
+    downloadBlob(blob, safeFilename(campaign.title));
+  };
+
+  const importCampaign = async (file: File) => {
+    try {
+      const parsed = JSON.parse(await file.text()) as Partial<Campaign>;
+      if (!parsed || typeof parsed !== "object" || !parsed.setup || !Array.isArray(parsed.messages)) {
+        throw new Error("Not a campaign file");
+      }
+      const imported: Campaign = {
+        id: typeof parsed.id === "string" && parsed.id ? parsed.id : crypto.randomUUID(),
+        title: typeof parsed.title === "string" && parsed.title ? parsed.title : "Imported Chronicle",
+        setup: parsed.setup as Campaign["setup"],
+        createdAt: typeof parsed.createdAt === "number" ? parsed.createdAt : Date.now(),
+        updatedAt: Date.now(),
+        messages: parsed.messages as Campaign["messages"],
+        summary: typeof parsed.summary === "string" ? parsed.summary : "",
+        summarizedThrough: typeof parsed.summarizedThrough === "number" ? parsed.summarizedThrough : -1,
+        world: (parsed.world ?? {}) as Campaign["world"],
+      };
+      if (allCampaigns.some((c) => c.id === imported.id)) imported.id = crypto.randomUUID();
+      storage.save(imported);
+      storage.setActive(imported.id);
+      onUpdate(imported);
+    } catch {
+      alert("That file could not be loaded. Please pick a campaign file exported from Chronicle.");
+    }
+  };
 
   const setPace = (pace: Pace) => {
     const next: Campaign = { ...campaign, setup: { ...campaign.setup, pace } };
@@ -77,6 +127,31 @@ export function CampaignHeader({ campaign, allCampaigns, onSwitch, onNew, onDele
         >
           + New
         </button>
+        <button
+          onClick={exportCampaign}
+          title="Save this chronicle as a file on your computer"
+          className="rounded border border-border px-3 py-1.5 text-xs uppercase tracking-[0.2em] text-muted-foreground hover:border-gold hover:text-gold"
+        >
+          Download
+        </button>
+        <button
+          onClick={() => fileInputRef.current?.click()}
+          title="Load a chronicle file from your computer"
+          className="rounded border border-border px-3 py-1.5 text-xs uppercase tracking-[0.2em] text-muted-foreground hover:border-gold hover:text-gold"
+        >
+          Upload
+        </button>
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="application/json,.json"
+          className="hidden"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (file) void importCampaign(file);
+            e.target.value = "";
+          }}
+        />
         <button
           onClick={() => {
             if (confirm(`Delete "${campaign.title}"? This cannot be undone.`)) onDelete();
