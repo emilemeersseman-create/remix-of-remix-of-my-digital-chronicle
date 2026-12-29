@@ -50,7 +50,7 @@ export function painterPrompt(scene: string, faces: KnownFace[] = [], mild = fal
     `Everyone is invented: ${faces.length ? "apart from following the reference pictures, " : ""}. When the text names a real or historical figure, use their real appearance, at the age they had then.`,
     "Choose the most striking visible moment. Show only what the text states or what its time and place imply; do not add other characters or move it elsewhere.",
     mild
-      ? "Everybody is clothed. The picture suits a general audience."
+      ? "People wear exactly what the text below says."
       : "The cast are adults in costume. Show what the text describes as directly as a serious film for adults: fights, weapons, blood, injuries and death with their full weight, and romance through closeness, longing looks, touch, embraces and kisses.",
     !mild && UNDRESSED.test(scene)
       ? "When the story says an adult is naked or undressed, show them in plain underwear or swimwear, or covered by what the scene offers: a sheet, a towel, a robe, water. Keep it natural and unposed, as part of the story. The characters of this story are invented, so this goes for all adults among them. "
@@ -86,8 +86,14 @@ async function call(path: string, key: string, body: object): Promise<Response> 
 /** What both image models answer to a scene they will not paint. */
 const DECLINED = "Neither image model would make this picture. Try again with something else.";
 
-/** Describe the same scene again in a version anyone may see. The picture then really is that version. */
-async function milder(scene: string, key: string): Promise<string> {
+/** How a declined scene is told again: first as close to the original as possible, then more carefully. */
+const VERSIONS = [
+  "Stay as close to the original as you can. Keep its centrepiece, how people sit, stand or lie, their expressions, the light, the colours, the materials, the mood and all objects. Change only this: whoever is naked, also in a painting or statue, is now covered, in the way that looks most natural there: a loosely draped cloth or sheet, a robe slipping off a shoulder, swimwear, or plain underwear. Say which, and describe it in a few plain words. Wounds are seen from further away or in shadow. Children are always fully dressed.",
+  "Make it a version for a general audience. Keep the place, the light, the mood, the objects and what the scene is about, but everybody is fully dressed, in clothes that fit the time and place, people in paintings and statues too, and nobody is seen wounded or dead.",
+];
+
+/** Describe a declined scene again. The picture then really is that version. */
+async function milder(scene: string, key: string, version: string): Promise<string> {
   const res = await withLowEffort((extra) =>
     fetch(GATEWAY_URL, {
       method: "POST",
@@ -97,7 +103,7 @@ async function milder(scene: string, key: string): Promise<string> {
         messages: [
           {
             role: "user",
-            content: `Describe one moment from the scene below for a photographer, in at most 150 words, in English. Make it a version for a general audience: everybody is fully dressed, in clothes that fit the time and place, people in paintings and statues too, and nobody is seen wounded or dead. Keep the place, the light, the mood, the objects and who is there, by name. Keep "you" for the player. Describe only what is seen, without saying what was changed or left out.\n\n${scene.slice(0, 12000)}`,
+            content: `Describe one moment from the scene below for a photographer, in at most 200 words, in English. ${version} Name everyone who is there. Keep "you" for the player. Describe only what is seen, without saying what was changed or left out.\n\n${scene.slice(0, 12000)}`,
           },
         ],
         ...extra,
@@ -112,15 +118,20 @@ async function milder(scene: string, key: string): Promise<string> {
   return text;
 }
 
-/** Paint a scene. A second model tries when the first declines it, and after that a milder version is painted. */
+/** Paint a scene. A second model tries when the first declines it, and after that a milder version is painted, or a milder one still. */
 export async function paint(scene: string, key: string, faces: KnownFace[] = []): Promise<Painting> {
-  try {
-    return { ...(await paintPrompt(painterPrompt(scene, faces), key, { faces })), milder: false };
-  } catch (e) {
-    if (!(e instanceof Error) || e.message !== DECLINED) throw e;
-    const prompt = painterPrompt(await milder(scene, key), faces, true);
-    return { ...(await paintPrompt(prompt, key, { faces })), milder: true };
+  const attempts = [
+    async () => painterPrompt(scene, faces),
+    ...VERSIONS.map((v) => async () => painterPrompt(await milder(scene, key, v), faces, true)),
+  ];
+  for (const [i, prompt] of attempts.entries()) {
+    try {
+      return { ...(await paintPrompt(await prompt(), key, { faces })), milder: i > 0 };
+    } catch (e) {
+      if (!(e instanceof Error) || e.message !== DECLINED) throw e;
+    }
   }
+  throw new Error(DECLINED);
 }
 
 /** The same request with example pictures goes to another address, as a form with files. */
