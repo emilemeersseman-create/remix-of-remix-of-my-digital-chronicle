@@ -17,13 +17,15 @@ export function facesForPainter(
   const cards = c.world.characters;
   const scene = stripLedger(splitSuggestions(content).story);
   // Who is there comes first. New people have no card yet, but may have a portrait.
-  const names = [
-    ...present.map((n) => fullName(c, n)),
-    ...namedIn(cards, scene).map((i) => cards[i].name),
-  ];
-  return [...new Set(names)]
+  const people = new Map([
+    ...namedIn(cards, scene).map((i) => [cards[i].name, cards[i].name] as const),
+    ...present.map((n) => [fullName(c, n), n] as const),
+  ]);
+  const here = present.map((n) => fullName(c, n));
+  return [...new Set([...here, ...people.keys()])]
     .flatMap((name) => {
-      const portrait = portraitOf(c, name);
+      // The portrait may have been given before the full name was known.
+      const portrait = portraitOf(c, name) ?? portraitOf(c, people.get(name)!);
       // An uploaded picture stays out when the player says it shows a real person.
       return portrait && mayBePainted(portrait) ? [{ name, image: portrait.image }] : [];
     })

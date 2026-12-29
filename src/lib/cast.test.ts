@@ -51,3 +51,12 @@ test("a chosen voice may be one for the other language, the story's own language
   expect(chosenVoice(all, "gone", "en")).toBeUndefined();
   expect(castVoices([role("A", "woman", all[1].name)], all, "en").get("A")!.voice).toBe(all[1]);
 });
+
+test("a first name and a full name are one person, also without a card", () => {
+  const c = { ...campaign([{ at: 0, name: "Mina", voice: "woman" }, { at: 5, name: "Mina Claes" }]), voices: { mina: "x" } };
+  expect(rolesOf(c)).toEqual([{ name: "Mina Claes", gender: "woman", chosen: "x" }]);
+  // The full name may first appear in a reply that is not saved yet.
+  expect(fullName(campaign([]), "Mina", [{ at: 0, name: "Mina Claes" }])).toBe("Mina Claes");
+  // Two people with the same first name stay apart.
+  expect(fullName(campaign([{ at: 0, name: "Mina Claes" }, { at: 5, name: "Mina Smet" }]), "Mina")).toBe("Mina");
+});

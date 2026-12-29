@@ -15,13 +15,37 @@ type Cast = Pick<Campaign, "world" | "messages" | "voices" | "narrator">;
 
 const norm = (s: string) => s.trim().toLowerCase();
 
-/** The full name of a speaker. The storyteller sometimes uses only a first or last name. */
-export function fullName({ world }: Pick<Campaign, "world">, name: string): string {
-  const card = namedCard(world.characters, name);
+type People = Pick<Campaign, "world"> & Partial<Pick<Campaign, "messages">>;
+
+/** Every name in the story: those on cards, and those who were present or spoke but have no card yet. */
+function knownNames({ world, messages = [] }: People, newest: Speaker[] = []): string[] {
+  const names = [
+    ...world.characters.map((c) => c.name),
+    ...messages.flatMap((m) => [...(m.present ?? []), ...(m.speakers ?? []).map((s) => s.name)]),
+    ...newest.map((s) => s.name),
+  ];
+  return [...new Map(names.map((n) => [norm(n), n.trim()])).values()];
+}
+
+/**
+ * The full name of a speaker. The storyteller sometimes uses only a first or
+ * last name. `newest` is a reply that may not be in the campaign yet.
+ */
+export function fullName(
+  c: People,
+  name: string,
+  newest: Speaker[] = [],
+  known = knownNames(c, newest),
+): string {
+  const { characters } = c.world;
+  const card = namedCard(characters, name);
   if (card) return card.name;
   const word = norm(name);
-  const near = world.characters.filter((c) => norm(c.name).split(/\s+/).includes(word));
-  return near.length === 1 ? near[0].name : name;
+  const partOf = (full: string) => norm(full) !== word && norm(full).split(/\s+/).includes(word);
+  const cards = characters.filter((k) => partOf(k.name));
+  if (cards.length > 0) return cards.length === 1 ? cards[0].name : name;
+  const near = known.filter(partOf);
+  return near.length === 1 ? near[0] : name;
 }
 
 /**
@@ -31,14 +55,16 @@ export function fullName({ world }: Pick<Campaign, "world">, name: string): stri
 export function rolesOf(c: Cast, newest: Speaker[] = []): Role[] {
   const roles = new Map<string, Role>();
   const told = new Set<string>();
+  const known = knownNames(c, newest);
   for (const s of [...c.messages.flatMap((m) => m.speakers ?? []), ...newest]) {
-    const name = fullName(c, s.name);
+    const name = fullName(c, s.name, newest, known);
     const role = roles.get(norm(name));
     if (!role)
       roles.set(norm(name), {
         name,
         gender: s.voice ?? guessVoice(c, name),
-        chosen: c.voices?.[norm(name)],
+        // A voice may have been chosen before the full name was known.
+        chosen: c.voices?.[norm(name)] ?? c.voices?.[norm(s.name)],
       });
     else if (s.voice && !told.has(norm(name))) role.gender = s.voice;
     if (s.voice) told.add(norm(name));

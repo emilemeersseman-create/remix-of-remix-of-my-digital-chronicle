@@ -59,12 +59,14 @@ export function NarratorFigure({ campaign, onChange, latest, compact }: Props) {
   const open = useRef(campaign);
   open.current = campaign;
   useEffect(() => {
+    let reading: Speaker[] = [];
     narrator.castWith({
       roles: (newest) => {
+        reading = newest;
         const own = open.current.narrator?.name.toLowerCase();
         return rolesOf(open.current, newest).filter((r) => r.name.toLowerCase() !== own);
       },
-      fullName: (name) => fullName(open.current, name),
+      fullName: (name) => fullName(open.current, name, reading),
     });
     return () => narrator.castWith(null);
   }, []);
