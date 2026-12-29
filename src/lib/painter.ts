@@ -3,6 +3,8 @@ const GATEWAY = "https://ai.gateway.lovable.dev/v1";
 /** Paints first. Good and cheap at medium quality; high costs about four times as much. */
 const PAINTER = "openai/gpt-image-2.5-flare";
 const QUALITY = "medium";
+/** OpenAI's own setting for less strict filtering. Its hard limits still apply. */
+const MODERATION = "low";
 /** Steps in when the first declines. Costs about twice as much, but rarely refuses fights or crime. */
 const SECOND_PAINTER = "google/gemini-3.1-flash-lite-image";
 
@@ -24,14 +26,22 @@ export function painterPrompt(scene: string, faces: KnownFace[] = []): string {
   return [
     "Show one moment from the fictional story below as a photograph taken on a film set: a real camera, natural light, real skin, fabric and stone, period-accurate clothing and buildings, expressive faces. Not a painting, drawing or 3D render.",
     faces.length
-      ? `The reference pictures show invented characters from this story: ${faces.map((f, i) => `picture ${i + 1} is ${f.name}`).join(", ")}. When they are in the scene, give them exactly that face, hair and age, seen from whatever side and in whatever light the scene asks for. Take their clothes from the scene. Do not copy the pictures' backgrounds or poses, and nobody else gets those faces. Prefer a moment in which they are clearly visible, near enough to be recognised.`
+      ? [
+          `The reference pictures show invented characters from this story: ${faces.map((f, i) => `picture ${i + 1} is ${f.name}`).join(", ")}.`,
+          "Their faces are locked. Whoever of them is in the scene must be recognisable at once as the same individual: the same bone structure and face shape, eyes, eyebrows, nose, mouth, jaw, skin tone, age, marks, hair colour, hairline and hairstyle. Do not beautify, smooth, make younger or average out a face, and do not blend two of them.",
+          "Only the expression may change, to fit the emotion of the moment, and with it the angle and the light. Hair may be wet, loose or covered when the scene says so.",
+          "Take clothes from the scene. Do not copy the pictures' backgrounds or poses, and nobody else gets those faces. Choose a moment and a distance at which these faces are large and clear enough to be recognised, turned at least partly towards the camera.",
+        ].join(" ")
       : "",
     'The story calls the player "you". Show the scene through their eyes, or show them from behind, without their face.',
     `Everyone is invented: ${faces.length ? "apart from following the reference pictures, " : ""}do not make anybody look like a real person, unless the text itself names a historical figure.`,
     "Choose the most striking visible moment. Show only what the text states or what its time and place imply; do not add other characters or move it elsewhere.",
-    "Everyone shown is an adult and dressed. Where the story is violent or criminal, show it like a film still suited to a general audience: tension, movement and faces, without blood or wounds. Where it is romantic or intimate, show closeness only: a look, a touch, an embrace or a kiss.",
+    "Everyone shown is an adult and dressed. Where the story is violent or criminal, show it openly, as a serious film for adults would: fights, weapons, threats, bruises, wounds and some blood, but no gore or mutilation. Where it is romantic or intimate, show closeness only: a look, a touch, an embrace or a kiss.",
     "No text, captions, speech bubbles or interface in the image.",
     scene.slice(0, 12000),
+    faces.length
+      ? `Before finishing, compare ${faces.map((f) => f.name).join(", ")} with the reference pictures: each face must still be that same person.`
+      : "",
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -59,7 +69,7 @@ export const paint = (scene: string, key: string, faces: KnownFace[] = []): Prom
 /** The same request with example pictures goes to another address, as a form with files. */
 async function withFaces(prompt: string, size: string, faces: KnownFace[]): Promise<FormData> {
   const form = new FormData();
-  for (const [name, value] of Object.entries({ model: PAINTER, prompt, quality: QUALITY, size, n: "1" }))
+  for (const [name, value] of Object.entries({ model: PAINTER, prompt, quality: QUALITY, size, n: "1", moderation: MODERATION }))
     form.append(name, value);
   for (const [i, { image }] of faces.entries()) {
     const file = await (await fetch(image)).blob();
@@ -82,8 +92,7 @@ export async function paintPrompt(
     quality: QUALITY,
     size,
     n: 1,
-    // OpenAI's own setting for less strict filtering. Its hard limits still apply.
-    moderation: "low",
+    moderation: MODERATION,
   });
   if (first.ok) {
     const b64 = (await first.json()).data?.[0]?.b64_json;

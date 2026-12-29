@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { castVoices, type Role } from "@/lib/cast";
+import { castVoices, chosenVoice, type Role } from "@/lib/cast";
 import { mouthOpening, type Word } from "@/lib/mouth";
 import { readPieces, signQuotes } from "@/lib/speakers";
 import {
@@ -258,14 +258,16 @@ export const narrator = {
     };
     const text = spokenText(stripLedger(signQuotes(markdown, state.cast ? speakers : [])));
     const best = (language: Language, preferred: string | null) => {
-      const able = voicesOf(voices, language, gender);
-      const chosen = able.find((v) => v.name === own);
+      const chosen = chosenVoice(voices, own, language);
       if (chosen) return chosen;
-      return gender === "woman" ? selectFemaleVoice(voices, preferred, language) : able[0];
+      return gender === "woman"
+        ? selectFemaleVoice(voices, preferred, language)
+        : voicesOf(voices, language, "man")[0];
     };
     const english = best("en", state.voice);
     // Without a Dutch voice, an English one still reads the text, though with an accent.
-    const voice = languageOf(text) === "nl" ? (best("nl", state.voiceNl) ?? english) : english;
+    const dutch = languageOf(text) === "nl" ? best("nl", state.voiceNl) : undefined;
+    const voice = dutch ?? english;
     if (!voice) {
       fail(
         gender === "woman"
@@ -274,7 +276,7 @@ export const narrator = {
       );
       return;
     }
-    const language = voice === english ? "en" : "nl";
+    const language = dutch ? "nl" : "en";
     const reading = helpers(voices, voice, language);
     const roles = state.cast && speakers.length > 0 ? (rolesFor?.(speakers) ?? []) : [];
     const cast = castVoices(roles, voices, language, voice);

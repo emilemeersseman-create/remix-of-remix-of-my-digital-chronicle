@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { castVoices, fullName, rolesOf, type Role } from "./cast";
+import { castVoices, chosenVoice, fullName, rolesOf, type Role } from "./cast";
 import { emptyWorld, type Campaign, type Speaker } from "./types";
 
 const edge = (name: string, lang = "en-US") => ({
@@ -41,4 +41,13 @@ test("a first name finds the card, and the newest reply counts too", () => {
     { name: "Clara Wouters", gender: "woman", chosen: undefined },
     { name: "Joost Maes", gender: "man", chosen: undefined },
   ]);
+});
+
+test("a chosen voice may be one for the other language, the story's own language first", () => {
+  const voice = (name: string, lang: string) => ({ name: `Microsoft ${name} Online (Natural) - X (Y)`, lang });
+  const all = [voice("Ava", "en-US"), voice("Dena", "nl-BE"), voice("Guy", "en-US")];
+  expect(chosenVoice(all, all[1].name, "en")).toBe(all[1]);
+  expect(chosenVoice(all, all[1].name, "nl")).toBe(all[1]);
+  expect(chosenVoice(all, "gone", "en")).toBeUndefined();
+  expect(castVoices([role("A", "woman", all[1].name)], all, "en").get("A")!.voice).toBe(all[1]);
 });

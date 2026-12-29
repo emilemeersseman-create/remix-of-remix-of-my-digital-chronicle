@@ -86,6 +86,21 @@ function numberOf(name: string): number {
   return n;
 }
 
+/**
+ * The voice the player chose. It may be one for the other language, which then
+ * reads with an accent. Undefined while this device doesn't have it.
+ */
+export function chosenVoice<T extends VoiceLike>(
+  voices: T[],
+  name: string | undefined,
+  language: Language,
+): T | undefined {
+  if (!name) return undefined;
+  return [language, language === "en" ? "nl" : "en"]
+    .flatMap((l) => (["woman", "man"] as const).flatMap((g) => voicesOf(voices, l as Language, g)))
+    .find((v) => v.name === name);
+}
+
 /** Give everyone a voice. Nobody sounds like the narrator, or like someone else, while there are voices left. */
 export function castVoices<T extends VoiceLike>(
   roles: Role[],
@@ -96,11 +111,7 @@ export function castVoices<T extends VoiceLike>(
   const uses = new Map<string, number>();
   const cast = new Map<string, CastVoice<T>>();
   for (const { name, gender, chosen } of roles) {
-    const wanted = chosen
-      ? (["woman", "man"] as const)
-          .flatMap((g) => voicesOf(voices, language, g))
-          .find((v) => v.name === chosen)
-      : undefined;
+    const wanted = chosenVoice(voices, chosen, language);
     if (wanted) {
       uses.set(soundOf(wanted), (uses.get(soundOf(wanted)) ?? 0) + 1);
       cast.set(name, { voice: wanted, pitch: 1 });

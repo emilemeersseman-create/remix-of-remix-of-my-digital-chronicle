@@ -18,10 +18,15 @@ interface Props {
 /** Choose a voice from everything this browser can read with, and hear it. */
 export function VoiceSelect({ label, language, value = "", onChoose }: Props) {
   const all = useNarrator((s) => s.voices);
-  const groups = (["woman", "man"] as const).map((gender) => ({
-    gender,
-    voices: voicesOf(all, language, gender),
-  }));
+  // The story's own language comes first. A voice that reads both is listed once.
+  const seen = new Set<string>();
+  const groups = [language, language === "en" ? ("nl" as const) : ("en" as const)].flatMap((l) =>
+    (["woman", "man"] as const).map((gender) => ({
+      gender,
+      label: `${l === "nl" ? "Dutch" : "English"}, ${gender === "woman" ? "women" : "men"}`,
+      voices: voicesOf(all, l, gender).filter((v) => !seen.has(v.name) && seen.add(v.name)),
+    })),
+  );
   // A chosen voice may be missing for a while. It is kept, and the app reads with another one.
   const known = groups.some((g) => g.voices.some((v) => v.name === value));
 
@@ -44,15 +49,17 @@ export function VoiceSelect({ label, language, value = "", onChoose }: Props) {
         className="min-h-10 w-full rounded border border-border bg-input px-3 text-foreground focus:border-gold focus:outline-none"
       >
         <option value="">Chosen by the app</option>
-        {groups.map(({ gender, voices }) => (
-          <optgroup key={gender} label={gender === "woman" ? "Women" : "Men"}>
-            {voices.map((v) => (
-              <option key={v.name} value={v.name}>
-                {voiceLabel(v)}
-              </option>
-            ))}
-          </optgroup>
-        ))}
+        {groups
+          .filter((g) => g.voices.length > 0)
+          .map(({ label, voices }) => (
+            <optgroup key={label} label={label}>
+              {voices.map((v) => (
+                <option key={v.name} value={v.name}>
+                  {voiceLabel(v)}
+                </option>
+              ))}
+            </optgroup>
+          ))}
       </select>
     </label>
   );
