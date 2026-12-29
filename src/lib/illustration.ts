@@ -1,7 +1,7 @@
 import { fullName } from "./cast";
 import { namedIn } from "./characters";
 import type { KnownFace } from "./painter";
-import { mayBePainted, portraitOf } from "./portraits";
+import { portraitOf } from "./portraits";
 import { stripLedger } from "./speech";
 import { splitSuggestions } from "./suggestions";
 import type { Campaign, ChatMessage } from "./types";
@@ -26,8 +26,7 @@ export function facesForPainter(
     .flatMap((name) => {
       // The portrait may have been given before the full name was known.
       const portrait = portraitOf(c, name) ?? portraitOf(c, people.get(name)!);
-      // An uploaded picture stays out when the player says it shows a real person.
-      return portrait && mayBePainted(portrait) ? [{ name, image: portrait.image }] : [];
+      return portrait ? [{ name, image: portrait.image }] : [];
     })
     .slice(0, MAX_PEOPLE);
 }

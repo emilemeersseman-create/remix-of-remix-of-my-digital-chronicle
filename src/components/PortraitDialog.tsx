@@ -12,7 +12,7 @@ import { namedCard } from "@/lib/characters";
 import { pastedPictures } from "@/lib/pasted";
 import { languageOf } from "@/lib/speech";
 import { paintPortrait } from "@/lib/portrait.functions";
-import { mayBePainted, personForPainter, portraitFrom, portraitOf, withPortrait } from "@/lib/portraits";
+import { personForPainter, portraitFrom, portraitOf, withPortrait } from "@/lib/portraits";
 import type { Crop } from "@/lib/square";
 import type { Campaign, Portrait } from "@/lib/types";
 
@@ -128,17 +128,6 @@ export function PortraitDialog({ campaign, name, onChange, onClose }: Props) {
           Your own picture is free, and you can also paste one here. A painted portrait looks like a
           photograph, follows this person's card and costs about as much as two messages.
         </DialogDescription>
-        {portrait?.from === "uploaded" && (
-          <label className="flex cursor-pointer items-start gap-2 text-sm text-foreground">
-            <input
-              type="checkbox"
-              checked={mayBePainted(portrait)}
-              onChange={(e) => give({ ...portrait, madeUp: e.target.checked })}
-              className="mt-1"
-            />
-            This face is made up, not a real person, so painted scenes may show it.
-          </label>
-        )}
         <input
           ref={fileRef}
           type="file"

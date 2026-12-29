@@ -175,8 +175,6 @@ export interface Checkpoint {
 export interface Portrait {
   image: string;
   from: "painted" | "uploaded";
-  /** False when the player says an uploaded face is a real person, who then stays out of painted scenes. */
-  madeUp?: boolean;
 }
 
 /** A character who narrates the campaign instead of the app's own narrator. */

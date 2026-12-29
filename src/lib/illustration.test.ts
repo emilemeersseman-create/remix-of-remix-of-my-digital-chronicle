@@ -17,14 +17,14 @@ const start = {
 test("the painter gets the faces of everyone who is there, also without a card or a name in the text", () => {
   let c = withPortrait(start, "Clara Wouters", { image: "clara", from: "uploaded" });
   c = withPortrait(c, "The ferryman", { image: "ferry", from: "painted" });
-  c = withPortrait(c, "Joost Maes", { image: "joost", from: "uploaded", madeUp: false });
+  c = withPortrait(c, "Joost Maes", { image: "joost", from: "uploaded" });
   const reply = { content: "She looks up. Joost waits.", present: ["Clara", "The ferryman", "Joost Maes"] };
   const faces = facesForPainter(c, reply);
-  expect(faces.map((f) => f.image)).toEqual(["clara", "ferry"]);
+  expect(faces.map((f) => f.image)).toEqual(["clara", "ferry", "joost"]);
   expect(facesForPainter(c, { content: "Clara looks up." }).map((f) => f.image)).toEqual(["clara"]);
   const scene = sceneForPainter(c, "Clara looks up at Joost.", faces);
   expect(scene).not.toContain("Red hair");
-  expect(scene).toContain("Grey beard");
+  expect(scene).not.toContain("Grey beard");
 });
 
 test("a chosen voice counts for a narrating character, and going back lets the app choose", () => {
