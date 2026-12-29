@@ -17,12 +17,12 @@ export function BackupMenu({ onLoaded }: { onLoaded: () => void }) {
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
         title="Automatic backups to a folder on this computer"
-        className="rounded border border-border px-3 py-1.5 text-xs uppercase tracking-[0.2em] text-muted-foreground hover:border-gold hover:text-gold"
+        className="rounded border border-border min-h-10 px-3.5 text-[13px] text-foreground hover:border-gold hover:text-gold"
       >
         Backup: <span className="text-gold">{STATUS[status]}</span>
       </button>
       {open && (
-        <div className="absolute left-0 top-full z-20 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded border border-border bg-popover p-2 shadow-gold">
+        <div className="absolute left-0 top-full lg:left-auto lg:right-0 z-20 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded border border-border bg-popover p-2 shadow-gold">
           <p className="px-2 py-1 text-xs leading-snug text-muted-foreground">
             {status === "unsupported"
               ? "Automatic backups need Microsoft Edge or Chrome on a computer. Until then, save chronicles to a file yourself."

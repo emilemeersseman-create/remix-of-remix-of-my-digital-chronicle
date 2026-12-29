@@ -24,7 +24,7 @@ export function StartingPoints({ campaigns, points, onDelete, onReadyMade, onFor
   return (
     <div className="space-y-6">
       <div>
-        <p className="mb-3 text-xs uppercase tracking-[0.3em] text-muted-foreground">Or choose a starting point</p>
+        <p className="mb-3 text-sm text-muted-foreground">Or choose a starting point</p>
         <div className="grid gap-3 sm:grid-cols-3">
           {READY_MADE.slice(0, all ? undefined : SHOWN).map((p) => (
             <button
@@ -52,7 +52,7 @@ export function StartingPoints({ campaigns, points, onDelete, onReadyMade, onFor
 
       {points.length > 0 && (
         <div>
-          <p className="mb-2 text-xs uppercase tracking-[0.3em] text-muted-foreground">Your own starting points</p>
+          <p className="mb-2 text-sm text-muted-foreground">Your own starting points</p>
           <ul className="space-y-2">
             {points.map((p) => (
               <li key={p.id} className="flex items-center gap-3 rounded border border-border bg-card px-4 py-2">
@@ -89,7 +89,7 @@ function FromCampaign({ campaigns, onForm }: { campaigns: Campaign[]; onForm: (f
   return (
     <div className="space-y-3 rounded border border-border bg-card/60 p-4">
       <label className="block">
-        <span className="mb-1.5 block text-xs uppercase tracking-[0.3em] text-muted-foreground">Or start from an earlier {WORDS.one}</span>
+        <span className="mb-1.5 block text-sm text-muted-foreground">Or start from an earlier {WORDS.one}</span>
         <select
           value={id}
           onChange={(e) => {

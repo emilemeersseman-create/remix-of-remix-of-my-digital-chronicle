@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import type { Campaign, Pace } from "@/lib/types";
 import { PACE_OPTIONS } from "@/lib/types";
 import { BackupMenu } from "@/components/BackupMenu";
+import { FamilyLine } from "@/components/FamilyLine";
 import { NarratorMenu } from "@/components/NarratorMenu";
 import { asTree } from "@/lib/branches";
 import { campaignFile, normalize, storage } from "@/lib/storage";
@@ -13,6 +14,8 @@ interface Props {
   onNew: () => void;
   onDelete: () => void;
   onUpdate: (c: Campaign) => void;
+  /** Change something about the open campaign, starting from its newest saved version. */
+  onChange: (change: (c: Campaign) => Campaign) => void;
   onLoaded: () => void;
   panel: Panel;
   onPanel: (panel: Panel) => void;
@@ -37,8 +40,9 @@ function safeFilename(title: string) {
   return `chronicle-${base || "campaign"}.json`;
 }
 
-export function CampaignHeader({ campaign, allCampaigns, onSwitch, onNew, onDelete, onUpdate, onLoaded, panel, onPanel }: Props) {
+export function CampaignHeader({ campaign, allCampaigns, onSwitch, onNew, onDelete, onUpdate, onChange, onLoaded, panel, onPanel }: Props) {
   const [open, setOpen] = useState(false);
+  const [family, setFamily] = useState(false);
   const [paceOpen, setPaceOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -72,6 +76,7 @@ export function CampaignHeader({ campaign, allCampaigns, onSwitch, onNew, onDele
         corrections: Array.isArray(parsed.corrections) ? parsed.corrections : undefined,
         asides: Array.isArray(parsed.asides) ? parsed.asides : undefined,
         branch: parsed.branch,
+        portraits: parsed.portraits,
         form: parsed.form,
         origin: parsed.origin,
       };
@@ -91,16 +96,10 @@ export function CampaignHeader({ campaign, allCampaigns, onSwitch, onNew, onDele
   };
 
   return (
-    <header className="relative z-30 flex flex-wrap items-center justify-between gap-3 border-b border-border bg-background/80 px-6 py-3 backdrop-blur">
-      <div className="flex items-center gap-4">
-        <div className="font-serif text-xs uppercase tracking-[0.4em] text-gold">Chronicle</div>
-        <div className="h-4 w-px bg-border" />
-        <div>
-          <div className="font-serif text-lg leading-tight text-foreground">{campaign.title}</div>
-          <div className="text-[10px] uppercase tracking-[0.2em] text-muted-foreground">
-            {[campaign.setup.era, campaign.setup.setting].filter(Boolean).join(" · ") || "—"}
-          </div>
-        </div>
+    <header className="relative z-30 flex flex-wrap items-center justify-between gap-3 border-b border-border bg-background px-4 py-2.5 sm:px-6">
+      <div className="min-w-0">
+        <div className="break-words font-serif text-2xl leading-tight text-foreground">{campaign.title}</div>
+        {campaign.setup.era && <div className="truncate text-[13px] text-muted-foreground">{campaign.setup.era}</div>}
       </div>
       <div className="relative flex flex-wrap items-center gap-2">
         {(["ledger", "ask"] as const).map((p) => (
@@ -109,8 +108,8 @@ export function CampaignHeader({ campaign, allCampaigns, onSwitch, onNew, onDele
             onClick={() => onPanel(panel === p ? null : p)}
             aria-pressed={panel === p}
             title={p === "ledger" ? "See and correct what the AI remembers" : "Ask a question outside the story"}
-            className={`rounded border px-3 py-1.5 text-xs uppercase tracking-[0.2em] hover:border-gold hover:text-gold ${
-              panel === p ? "border-gold text-gold" : "border-border text-muted-foreground"
+            className={`rounded border min-h-10 px-3.5 text-[13px] hover:border-gold hover:text-gold ${
+              panel === p ? "border-gold text-gold" : "border-border text-foreground"
             }`}
           >
             {p === "ledger" ? "Ledger" : "Ask"}
@@ -119,7 +118,7 @@ export function CampaignHeader({ campaign, allCampaigns, onSwitch, onNew, onDele
         <div className="relative">
           <button
             onClick={() => setPaceOpen((o) => !o)}
-            className="rounded border border-border px-3 py-1.5 text-xs uppercase tracking-[0.2em] text-muted-foreground hover:border-gold hover:text-gold"
+            className="rounded border border-border min-h-10 px-3.5 text-[13px] text-foreground hover:border-gold hover:text-gold"
             title="Adjust how fast your fortune scales"
           >
             Pace: <span className="text-gold">{currentPace.label}</span>
@@ -143,33 +142,27 @@ export function CampaignHeader({ campaign, allCampaigns, onSwitch, onNew, onDele
             </div>
           )}
         </div>
+        <button
+          onClick={() => setFamily(true)}
+          title="Everyone you have played in this chronicle"
+          className="min-h-10 rounded border border-border px-3.5 text-[13px] text-foreground hover:border-gold hover:text-gold"
+        >
+          Family line
+        </button>
+        {family && <FamilyLine campaign={campaign} onChange={onChange} onClose={() => setFamily(false)} />}
         <NarratorMenu />
         <BackupMenu onLoaded={onLoaded} />
         <button
           onClick={() => setOpen((o) => !o)}
-          className="rounded border border-border px-3 py-1.5 text-xs uppercase tracking-[0.2em] text-muted-foreground hover:border-gold hover:text-gold"
+          className="rounded border border-border min-h-10 px-3.5 text-[13px] text-foreground hover:border-gold hover:text-gold"
         >
           Chronicles ({allCampaigns.length})
         </button>
         <button
           onClick={onNew}
-          className="rounded border border-gold/50 bg-gold/10 px-3 py-1.5 text-xs uppercase tracking-[0.2em] text-gold hover:bg-gold/20"
+          className="rounded border border-gold/50 bg-gold/10 min-h-10 px-3.5 text-[13px] text-gold hover:bg-gold/20"
         >
           + New
-        </button>
-        <button
-          onClick={exportCampaign}
-          title="Save this chronicle as a file on your computer"
-          className="rounded border border-border px-3 py-1.5 text-xs uppercase tracking-[0.2em] text-muted-foreground hover:border-gold hover:text-gold"
-        >
-          Download
-        </button>
-        <button
-          onClick={() => fileInputRef.current?.click()}
-          title="Load a chronicle file from your computer"
-          className="rounded border border-border px-3 py-1.5 text-xs uppercase tracking-[0.2em] text-muted-foreground hover:border-gold hover:text-gold"
-        >
-          Upload
         </button>
         <input
           ref={fileInputRef}
@@ -182,15 +175,6 @@ export function CampaignHeader({ campaign, allCampaigns, onSwitch, onNew, onDele
             e.target.value = "";
           }}
         />
-        <button
-          onClick={() => {
-            if (confirm(`Delete "${campaign.title}"? This cannot be undone.`)) onDelete();
-          }}
-          className="rounded border border-border px-3 py-1.5 text-xs uppercase tracking-[0.2em] text-muted-foreground hover:border-destructive hover:text-destructive"
-        >
-          Delete
-        </button>
-
         {open && (
           <div className="absolute right-0 top-full z-20 mt-2 max-h-[65vh] w-80 overflow-y-auto rounded border border-border bg-popover p-2 shadow-gold">
             {allCampaigns.length === 0 && (
@@ -210,11 +194,35 @@ export function CampaignHeader({ campaign, allCampaigns, onSwitch, onNew, onDele
                 }`}
               >
                 <div className="font-serif text-base text-foreground">{depth > 0 && <span className="text-gold-soft">↳ </span>}{c.title}</div>
-                <div className="text-[10px] uppercase tracking-[0.2em] text-muted-foreground">
+                <div className="text-xs text-muted-foreground">
                   {c.setup.era && `${c.setup.era} · `}{c.messages.length} turns{c.branch && ` · split off after ${c.branch.at}`}
                 </div>
               </button>
             ))}
+            <div className="mt-2 border-t border-border pt-2">
+              {(
+                [
+                  ["Save this chronicle to a file", exportCampaign],
+                  ["Load a chronicle from a file…", () => fileInputRef.current?.click()],
+                ] as const
+              ).map(([label, act]) => (
+                <button
+                  key={label}
+                  onClick={act}
+                  className="block w-full rounded px-3 py-2 text-left text-sm text-foreground transition-colors hover:bg-secondary"
+                >
+                  {label}
+                </button>
+              ))}
+              <button
+                onClick={() => {
+                  if (confirm(`Delete "${campaign.title}"? This cannot be undone.`)) onDelete();
+                }}
+                className="block w-full rounded px-3 py-2 text-left text-sm text-destructive transition-colors hover:bg-destructive/10"
+              >
+                Delete this chronicle
+              </button>
+            </div>
           </div>
         )}
       </div>

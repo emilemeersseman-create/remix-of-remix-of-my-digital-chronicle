@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { mouthOpening, type Word } from "@/lib/mouth";
 import { languageOf, selectFemaleVoice, speechChunks, spokenText, stripLedger } from "@/lib/speech";
 
 // One shared narrator for the whole app, using the browser's own voices.
@@ -45,6 +46,14 @@ let run = 0;
 // Held so the browser doesn't garbage-collect utterances before they finish.
 let queue: SpeechSynthesisUtterance[] = [];
 const listeners = new Set<() => void>();
+// What is heard right now, for the moving mouth. Read many times a second, so not part of the state.
+let soundSince: number | null = null;
+let word: Word | null = null;
+
+function silence() {
+  soundSince = null;
+  word = null;
+}
 
 function set(patch: Partial<NarratorState>) {
   state = { ...state, ...patch };
@@ -75,6 +84,7 @@ export const narrator = {
   stop() {
     run++;
     queue = [];
+    silence();
     if (supported()) window.speechSynthesis.cancel();
     if (state.speakingId) set({ speakingId: null });
   },
@@ -115,6 +125,19 @@ export const narrator = {
       utterance.voice = voice;
       utterance.lang = voice.lang;
       utterance.rate = state.rate;
+      utterance.onstart = () => {
+        if (current !== run) return;
+        soundSince = performance.now();
+        word = null;
+      };
+      utterance.onboundary = (event) => {
+        if (current !== run || event.name === "sentence") return;
+        const letters = /^[\p{L}\p{N}'’]+/u.exec(chunk.slice(event.charIndex))?.[0].length ?? 0;
+        if (letters) word = { at: performance.now(), letters };
+      };
+      utterance.onend = () => {
+        if (current === run) silence();
+      };
       utterance.onerror = (event) => {
         if (current !== run || event.error === "interrupted" || event.error === "canceled") return;
         fail(
@@ -133,10 +156,14 @@ export const narrator = {
     last.onend = () => {
       if (current !== run) return;
       queue = [];
+      silence();
       set({ speakingId: null });
     };
     for (const utterance of queue) window.speechSynthesis.speak(utterance);
   },
+
+  /** How far the narrator's mouth is open at this moment, from 0 to 1. */
+  mouth: () => mouthOpening(performance.now(), soundSince, word, state.rate),
 
   /** Read a newly written message, if the player has automatic reading on. */
   autoRead(id: string, markdown: string) {

@@ -4,15 +4,18 @@ import { LoadBackup } from "@/components/LoadBackup";
 import { Button } from "@/components/ui/button";
 import { FormBox, FormContext, INPUT, QUIET_BUTTON, SMALL_BUTTON } from "@/components/SetupFields";
 import { Choice, PeopleSection, PositionSection, RulesSection, SceneChoice } from "@/components/SetupSections";
+import { SceneBackdrop } from "@/components/SceneBackdrop";
 import { StartingPoints } from "@/components/StartingPoints";
 import { compressAndUpdate, fillCharacters } from "@/lib/chronicle.functions";
 import { draftCampaign } from "@/lib/draft.functions";
 import { campaignFrom, emptyForm, ownWords, titleFor, withDraft, type CampaignForm, type Draft } from "@/lib/new-campaign";
 import { loadPicture as pictureForAI } from "@/lib/pictures";
 import { DEFAULT_TONE, WORDS } from "@/lib/ready-made";
+import { startingPortraits } from "@/lib/portraits";
+import { sceneOf } from "@/lib/scene";
 import { startingPoints, type StartingPoint } from "@/lib/starting-points";
 import { storage } from "@/lib/storage";
-import { PACE_OPTIONS, type Campaign } from "@/lib/types";
+import { emptyWorld, PACE_OPTIONS, type Campaign } from "@/lib/types";
 import { caughtUp, isBehind, worldFor } from "@/lib/worlds";
 
 interface Props {
@@ -128,6 +131,9 @@ export function CampaignSetup({ campaigns, onStart, onCancel, onLoaded, children
 
   const source = form.from && campaigns.find((c) => c.id === form.from!.id);
 
+  /** The place and time in the form, for the view behind the title. */
+  const view = sceneOf({ setup: { ...form, pictures: undefined }, world: emptyWorld(), messages: [] });
+
   const begin = async () => {
     if (working || uploads > 0) return;
     setWorking("start");
@@ -142,7 +148,9 @@ export function CampaignSetup({ campaigns, onStart, onCancel, onLoaded, children
         });
         continued = worldFor(whole, form.from.playAs, form.from.oldName);
       }
-      const c = storage.create(campaignFrom(form, continued));
+      const fresh = storage.create(campaignFrom(form, continued));
+      const portraits = await startingPortraits(fresh, form.from && source);
+      const c = storage.update(fresh.id, (now) => ({ ...now, portraits })) ?? fresh;
       started.current = true;
       await startingPoints.clearDraft().catch(() => {});
       onStart(c);
@@ -155,23 +163,25 @@ export function CampaignSetup({ campaigns, onStart, onCancel, onLoaded, children
 
   return (
     <FormContext.Provider value={access}>
-      <div className="mx-auto max-w-3xl px-5 py-8 sm:px-6 sm:py-16">
+      <div className="relative h-[clamp(11rem,34vh,19rem)] overflow-hidden">
+        <SceneBackdrop place={view.place} light={view.light} weather="clear" modern={view.modern} />
+        <div className="absolute inset-x-0 bottom-4 px-5 sm:px-6">
+          <div className="mx-auto w-fit max-w-3xl rounded bg-background/90 px-6 py-4 text-center">
+            <h1 className="font-serif text-4xl font-medium text-gold-soft sm:text-5xl">{WORDS.heading}</h1>
+            <p className="mt-1 font-serif text-xl text-foreground">{WORDS.intro}</p>
+          </div>
+        </div>
+      </div>
+      <div className="mx-auto max-w-3xl px-5 pb-16 pt-6 sm:px-6">
         {onCancel && (
           <button
             type="button"
             onClick={onCancel}
-            className="mb-6 rounded border border-border px-3 py-1.5 text-xs uppercase tracking-[0.2em] text-muted-foreground hover:border-gold hover:text-gold"
+            className="mb-6 rounded border border-border min-h-10 px-3.5 text-[13px] text-foreground hover:border-gold hover:text-gold"
           >
             ← Back to {WORDS.many}
           </button>
         )}
-        <div className="mb-10 text-center">
-          <div className="divider-ornament mb-6 text-sm uppercase tracking-[0.4em]">
-            <span>{WORDS.kicker}</span>
-          </div>
-          <h1 className="font-serif text-4xl font-medium text-gold sm:text-6xl">{WORDS.heading}</h1>
-          <p className="mt-4 font-serif text-lg italic text-muted-foreground">{WORDS.intro}</p>
-        </div>
         {children}
         <div className="mb-8">
           <LoadBackup
@@ -286,7 +296,7 @@ export function CampaignSetup({ campaigns, onStart, onCancel, onLoaded, children
           <PositionSection />
           <RulesSection library={rules} onLibrary={saveRules} />
           <div>
-            <p className="mb-1.5 text-xs uppercase tracking-[0.2em] text-muted-foreground">Pacing: how fast does your fortune grow?</p>
+            <p className="mb-1.5 text-sm text-muted-foreground">Pacing: how fast does your fortune grow?</p>
             <div className="grid gap-2 sm:grid-cols-2">
               {PACE_OPTIONS.map((p) => (
                 <Choice key={p.id} active={form.pace === p.id} label={p.label} blurb={p.blurb} onClick={() => change((f) => ({ ...f, pace: p.id }))} />

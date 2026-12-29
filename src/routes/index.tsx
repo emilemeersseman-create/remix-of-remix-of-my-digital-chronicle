@@ -6,7 +6,10 @@ import { ChatView } from "@/components/ChatView";
 import { CampaignHeader, type Panel } from "@/components/CampaignHeader";
 import { LedgerPanel } from "@/components/LedgerPanel";
 import { AskPanel } from "@/components/AskPanel";
+import { NarratorFigure } from "@/components/NarratorFigure";
 import { SaveNotice } from "@/components/SaveNotice";
+import { SceneBanner } from "@/components/SceneBanner";
+import { useWide } from "@/hooks/use-wide";
 import { storage } from "@/lib/storage";
 import { actionUsing } from "@/lib/dealings";
 import type { Campaign } from "@/lib/types";
@@ -20,6 +23,7 @@ function Index() {
   const [all, setAll] = useState<Campaign[]>([]);
   const [creatingNew, setCreatingNew] = useState(false);
   const [hydrated, setHydrated] = useState(false);
+  const wide = useWide();
   const [panel, setPanel] = useState<Panel>(null);
   /** Words the panel puts in the player's text box. */
   const [offered, setOffered] = useState<string | null>(null);
@@ -38,8 +42,6 @@ function Index() {
         storage.setActive(active.id);
         setCampaign(active);
       }
-      // Open by default only where it fits beside the story.
-      if (window.matchMedia("(min-width: 1024px)").matches) setPanel("ledger");
       setHydrated(true);
     });
     return () => {
@@ -94,8 +96,13 @@ function Index() {
     );
   }
 
+  const latest = campaign.messages.filter((m) => m.role === "assistant").at(-1);
+  const narratorFigure = (compact: boolean) => (
+    <NarratorFigure compact={compact} latest={latest && { id: latest.id, text: latest.content }} />
+  );
+
   return (
-    <div className="flex h-screen flex-col bg-background">
+    <div className="flex h-dvh flex-col bg-background">
       <CampaignHeader
         campaign={campaign}
         allCampaigns={all}
@@ -112,6 +119,7 @@ function Index() {
             setCampaign(c);
           }
         }}
+        onChange={change(campaign.id)}
         onLoaded={reload}
         onNew={() => setCreatingNew(true)}
         onDelete={() => {
@@ -128,11 +136,13 @@ function Index() {
         }}
       />
       <SaveNotice />
+      <SceneBanner campaign={campaign}>{!wide && narratorFigure(true)}</SceneBanner>
       <div className="relative flex min-h-0 flex-1">
         <ChatView
           key={campaign.id}
           campaign={campaign}
           onUpdate={show}
+          onChange={change(campaign.id)}
           onBranch={(c) => {
             storage.setActive(c.id);
             setCampaign(c);
@@ -143,23 +153,28 @@ function Index() {
           busy={!!busy[campaign.id]}
           onBusy={(b) => setBusy((all) => ({ ...all, [campaign.id]: b }))}
         />
-        {panel && (
-          <div
-            key={`${panel}-${campaign.id}`}
-            className="absolute inset-y-0 right-0 z-10 w-full max-w-sm bg-background lg:static lg:w-80 lg:shrink-0"
+        {(wide || panel) && (
+          <aside
+            aria-label="Beside the story"
+            className="absolute inset-0 z-10 flex min-h-0 flex-col bg-background lg:static lg:w-88 lg:shrink-0"
           >
-            {panel === "ledger" ? (
-              <LedgerPanel campaign={campaign} locked={!!busy[campaign.id]} onChange={change(campaign.id)}
-                onUse={(l) => {
-                  setOffered(actionUsing(l));
-                  // On a small screen the panel lies over the text box.
-                  if (!window.matchMedia("(min-width: 1024px)").matches) setPanel(null);
-                }}
-              />
-            ) : (
-              <AskPanel campaign={campaign} onChange={change(campaign.id)} />
+            {wide && <div className={panel ? "px-6 pb-4" : "px-6 pt-2"}>{narratorFigure(!!panel)}</div>}
+            {panel && (
+              <div key={`${panel}-${campaign.id}`} className="min-h-0 flex-1">
+                {panel === "ledger" ? (
+                  <LedgerPanel campaign={campaign} locked={!!busy[campaign.id]} onChange={change(campaign.id)}
+                    onUse={(l) => {
+                      setOffered(actionUsing(l));
+                      // On a small screen the panel lies over the text box.
+                      if (!window.matchMedia("(min-width: 1024px)").matches) setPanel(null);
+                    }}
+                  />
+                ) : (
+                  <AskPanel campaign={campaign} onChange={change(campaign.id)} />
+                )}
+              </div>
             )}
-          </div>
+          </aside>
         )}
       </div>
     </div>

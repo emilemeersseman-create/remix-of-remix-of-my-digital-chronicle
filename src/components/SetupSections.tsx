@@ -45,7 +45,7 @@ export function PositionSection() {
       <FormBox name="belongings" label="Belongings, one per line" rows={3} placeholder={WORDS.belongings} />
       <FormBox name="debts" label="Debts, one per line" rows={2} placeholder={WORDS.debts} />
       <div>
-        <p className="mb-2 text-xs uppercase tracking-[0.2em] text-muted-foreground">Secrets and favours</p>
+        <p className="mb-2 text-sm text-muted-foreground">Secrets and favours</p>
         <Rows items={form.secrets} add={newSecret} addLabel="+ Add a secret or favour" onChange={(edit) => change((f) => ({ ...f, secrets: edit(f.secrets) }))}>
           {(secret, set) => (
             <WithPictures box={`secret:${secret.id}`}>
@@ -70,7 +70,7 @@ export function PositionSection() {
         </Rows>
       </div>
       <div>
-        <p className="mb-2 text-xs uppercase tracking-[0.2em] text-muted-foreground">Loans, promises and deadlines</p>
+        <p className="mb-2 text-sm text-muted-foreground">Loans, promises and deadlines</p>
         <Rows items={form.matters} add={newMatter} addLabel="+ Add one that is coming up" onChange={(edit) => change((f) => ({ ...f, matters: edit(f.matters) }))}>
           {(matter, set) => (
             <WithPictures box={`matter:${matter.id}`}>
@@ -146,7 +146,7 @@ export function SceneChoice() {
   const { form, change } = useForm();
   return (
     <div>
-      <p className="mb-1.5 text-xs uppercase tracking-[0.2em] text-muted-foreground">First scene</p>
+      <p className="mb-1.5 text-sm text-muted-foreground">First scene</p>
       <div className="grid gap-2 sm:grid-cols-2">
         {SCENES.map((s) => (
           <Choice key={s.id} active={form.scene === s.id} label={s.label} blurb={s.blurb} onClick={() => change((f) => ({ ...f, scene: s.id }))} />

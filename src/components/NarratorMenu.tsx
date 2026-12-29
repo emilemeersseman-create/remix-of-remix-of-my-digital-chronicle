@@ -41,7 +41,7 @@ export function NarratorMenu() {
         type="button"
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
-        className="rounded border border-border px-3 py-1.5 text-xs uppercase tracking-[0.2em] text-muted-foreground hover:border-gold hover:text-gold"
+        className="rounded border border-border min-h-10 px-3.5 text-[13px] text-foreground hover:border-gold hover:text-gold"
         title="Choose the narrator's voice"
       >
         Narrator: <span className="text-gold">{auto ? "Auto" : "Manual"}</span>

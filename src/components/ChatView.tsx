@@ -21,6 +21,7 @@ import { narrator } from "@/lib/narrator";
 import { ReadAloud } from "@/components/ReadAloud";
 import { SuggestedActions } from "@/components/SuggestedActions";
 import { BranchButton, type Branching } from "@/components/BranchButton";
+import { SceneStrip } from "@/components/SceneStrip";
 import { TurnActions } from "@/components/TurnActions";
 import { PictureAttachment, PictureView } from "@/components/PictureAttachment";
 import { Button } from "@/components/ui/button";
@@ -29,6 +30,8 @@ import { pictureKey, type Campaign, type ChatMessage, type Picture } from "@/lib
 interface Props {
   campaign: Campaign;
   onUpdate: (c: Campaign) => void;
+  /** Change something beside the story, starting from the newest saved version. */
+  onChange: (change: (c: Campaign) => Campaign) => void;
   /** True while the Chronicler is writing for this campaign, even if the player left and came back. */
   busy: boolean;
   onBusy: (busy: boolean) => void;
@@ -52,7 +55,7 @@ const MAX_IMAGES = 6;
 const PICTURE_MISSED =
   "The Chronicler could not fully read your picture, so it may be missing from this reply or from later ones. It will be tried again on your next action.";
 
-export function ChatView({ campaign, onUpdate, busy: loading, onBusy, onBranch, offered, onOfferTaken }: Props) {
+export function ChatView({ campaign, onUpdate, onChange, busy: loading, onBusy, onBranch, offered, onOfferTaken }: Props) {
   const [input, setInput] = useState("");
   const [pictures, setPictures] = useState<Picture[]>([]);
   const [adding, setAdding] = useState(false);
@@ -96,9 +99,17 @@ export function ChatView({ campaign, onUpdate, busy: loading, onBusy, onBranch, 
     }
   }
 
+  // A new reply is shown from its first line. While waiting for one, the newest action stays in view.
+  const lastIsReply = campaign.messages.at(-1)?.role === "assistant";
   useEffect(() => {
-    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
-  }, [campaign.messages.length, loading]);
+    const view = scrollRef.current;
+    if (!view) return;
+    const reply = lastIsReply && !loading ? [...view.querySelectorAll("article")].at(-1) : undefined;
+    const top = reply
+      ? view.scrollTop + reply.getBoundingClientRect().top - view.getBoundingClientRect().top - 16
+      : view.scrollHeight;
+    view.scrollTo({ top, behavior: "smooth" });
+  }, [campaign.messages.length, loading, lastIsReply]);
 
   // Leaving a chronicle silences it, and stops a late reply from being read.
   const shownId = useRef<string | null>(null);
@@ -392,8 +403,8 @@ export function ChatView({ campaign, onUpdate, busy: loading, onBusy, onBranch, 
   };
 
   return (
-    <div className="flex h-full min-h-0 flex-1 flex-col">
-      <div ref={scrollRef} className="flex-1 overflow-y-auto px-8 py-10">
+    <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
+      <div ref={scrollRef} className="flex-1 overflow-y-auto px-4 py-6 sm:px-8">
         <div className="mx-auto max-w-3xl space-y-8">
           {(campaign.setup.pictures?.length ?? 0) > 0 && (
             <div className="flex flex-wrap gap-3">
@@ -418,6 +429,7 @@ export function ChatView({ campaign, onUpdate, busy: loading, onBusy, onBranch, 
               {error}
             </div>
           )}
+          {!loading && <SceneStrip campaign={campaign} onChange={onChange} />}
           {!loading && <TurnActions campaign={campaign} onUndo={undo} onRetry={retry} />}
           {!loading && campaign.messages.length === 0 && error && (
             <Button type="button" variant="outline" onClick={retry}>
@@ -484,7 +496,7 @@ export function ChatView({ campaign, onUpdate, busy: loading, onBusy, onBranch, 
             placeholder="What do you do? You can also paste a picture."
             rows={2}
             disabled={loading}
-            className="flex-1 resize-none rounded border border-border bg-input px-4 py-3 font-serif text-base text-foreground placeholder:text-muted-foreground/60 focus:border-gold focus:outline-none disabled:opacity-50"
+            className="min-w-0 flex-1 resize-none rounded border border-border bg-input px-4 py-3 font-serif text-base text-foreground placeholder:text-muted-foreground focus:border-gold focus:outline-none disabled:opacity-50"
           />
           <button
             type="submit"
@@ -494,7 +506,7 @@ export function ChatView({ campaign, onUpdate, busy: loading, onBusy, onBranch, 
             Act
           </button>
         </div>
-        <div className="mx-auto mt-2 max-w-3xl text-center text-[10px] uppercase tracking-[0.3em] text-muted-foreground">
+        <div className="mx-auto mt-2 max-w-3xl text-center text-xs text-muted-foreground">
           Enter to act · Shift+Enter for a new line · (OOC: ...) to instruct the AI
         </div>
       </form>
@@ -543,7 +555,7 @@ const MessageItem = memo(function MessageItem({
           disabled={illustration?.loading}
           onClick={() => onPaint(id, content)}
           title="Costs about as much as two turns"
-          className="border-gold/40 font-serif text-xs uppercase tracking-[0.2em] text-gold-soft"
+          className="border-gold/40 text-[13px] text-gold-soft"
         >
           {illustration?.loading ? "Painting the scene…" : illustration?.image ? "Paint again" : "Illustrate this scene"}
         </Button>

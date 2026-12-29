@@ -66,3 +66,6 @@ export async function loadPicture(picture: Picture): Promise<string> {
   if (typeof dataUrl !== "string") throw new Error("Picture is not in this browser.");
   return dataUrl;
 }
+
+/** An added picture, to use as someone's portrait. */
+export const loadForPortrait = loadPicture;

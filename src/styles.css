@@ -57,7 +57,7 @@
   --secondary: oklch(0.24 0.008 60);
   --secondary-foreground: oklch(0.92 0.02 80);
   --muted: oklch(0.22 0.006 60);
-  --muted-foreground: oklch(0.62 0.015 70);
+  --muted-foreground: oklch(0.69 0.02 75);
   --accent: oklch(0.88 0.11 85); /* soft gold f0d78c */
   --accent-foreground: oklch(0.14 0.005 60);
 
@@ -144,8 +144,8 @@
 
   .prose-chronicle {
     font-family: var(--font-serif);
-    font-size: 1.075rem;
-    line-height: 1.7;
+    font-size: 1.3125rem;
+    line-height: 1.6;
     color: var(--foreground);
   }
   .prose-chronicle p { margin: 0 0 1em; }
@@ -191,4 +191,32 @@
     outline: none;
     box-shadow: 0 0 0 2px var(--background), 0 0 0 4px var(--gold);
   }
+}
+
+/* The narrator sits by a candle. The light is always a little alive, and more so while she speaks. */
+.narrator-light::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(circle at 22% 42%, rgb(255 178 84 / 0.34), transparent 62%);
+  mix-blend-mode: soft-light;
+  opacity: 0.5;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .narrator-light::after { animation: candle 5.3s ease-in-out infinite; }
+  .narrator-light.is-speaking::after { animation-duration: 2.6s; }
+  .narrator-breath { animation: breath 6.5s ease-in-out infinite; transform-origin: 50% 100%; }
+}
+@keyframes candle {
+  0%, 100% { opacity: 0.5; }
+  18% { opacity: 0.78; }
+  31% { opacity: 0.56; }
+  47% { opacity: 0.92; }
+  63% { opacity: 0.62; }
+  80% { opacity: 0.84; }
+}
+@keyframes breath {
+  0%, 100% { transform: scale(1.02); }
+  50% { transform: scale(1.032) translateY(-0.25%); }
 }

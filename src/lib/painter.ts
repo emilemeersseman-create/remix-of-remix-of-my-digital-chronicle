@@ -35,9 +35,11 @@ async function call(path: string, key: string, body: unknown): Promise<Response>
 }
 
 /** Paint a scene, and let a second model try when the first declines it. */
-export async function paint(scene: string, key: string): Promise<Painting> {
-  const prompt = painterPrompt(scene);
+export const paint = (scene: string, key: string): Promise<Painting> =>
+  paintPrompt(painterPrompt(scene), key);
 
+/** Make a picture from a finished prompt, with the second model as a fallback. */
+export async function paintPrompt(prompt: string, key: string): Promise<Painting> {
   const first = await call("images/generations", key, {
     model: PAINTER,
     prompt,
@@ -65,10 +67,10 @@ export async function paint(scene: string, key: string): Promise<Painting> {
   });
   if (!second.ok) {
     console.error("second painter:", second.status, (await second.text()).slice(0, 500));
-    throw new Error("Neither image model would paint this scene. Try another moment.");
+    throw new Error("Neither image model would make this picture. Try again with something else.");
   }
   const image = (await second.json()).choices?.[0]?.message?.images?.[0]?.image_url?.url;
   if (typeof image !== "string" || !image)
-    throw new Error("Neither image model would paint this scene. Try another moment.");
+    throw new Error("Neither image model would make this picture. Try again with something else.");
   return { image, second: true };
 }

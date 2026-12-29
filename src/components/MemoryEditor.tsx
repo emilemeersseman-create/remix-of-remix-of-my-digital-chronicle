@@ -15,10 +15,10 @@ type Values = Record<string, unknown>;
 
 const INPUT =
   "w-full rounded border border-border bg-input px-2 py-1.5 font-serif text-sm text-foreground focus:border-gold focus:outline-none";
-const BUTTON = "rounded border px-2.5 py-1 text-[10px] uppercase tracking-[0.2em]";
+const BUTTON = "rounded border px-2.5 py-1 text-xs";
 
 export function Heading({ children }: { children: ReactNode }) {
-  return <div className="mb-2 text-xs uppercase tracking-[0.3em] text-gold/80">{children}</div>;
+  return <div className="mb-2 font-serif text-xl leading-tight text-gold-soft">{children}</div>;
 }
 
 function EditForm({

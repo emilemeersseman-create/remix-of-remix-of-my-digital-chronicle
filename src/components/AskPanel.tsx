@@ -17,9 +17,9 @@ const RECENT_MESSAGES = 4;
 const EARLIER_QUESTIONS = 3;
 
 const BUTTON =
-  "rounded border border-gold/50 bg-gold/10 px-3 py-1.5 text-xs uppercase tracking-[0.2em] text-gold hover:bg-gold/20 disabled:cursor-not-allowed disabled:opacity-50";
+  "rounded border border-gold/50 bg-gold/10 min-h-10 px-3.5 text-[13px] text-gold hover:bg-gold/20 disabled:cursor-not-allowed disabled:opacity-50";
 const BOX =
-  "w-full resize-none rounded border border-border bg-input px-3 py-2 font-serif text-sm text-foreground placeholder:text-muted-foreground/60 focus:border-gold focus:outline-none disabled:opacity-50";
+  "w-full resize-none rounded border border-border bg-input px-3 py-2 font-serif text-sm text-foreground placeholder:text-muted-foreground focus:border-gold focus:outline-none disabled:opacity-50";
 
 /** Questions outside the story. An answer enters the story only when the player adds it. */
 export function AskPanel({ campaign, onChange }: Props) {
@@ -192,7 +192,7 @@ function AddToStory({ aside, onAdd }: { aside: Aside; onAdd: (text: string) => v
         <button
           type="button"
           onClick={() => setDraft(null)}
-          className="px-2 text-xs uppercase tracking-[0.2em] text-muted-foreground hover:text-foreground"
+          className="px-2 text-sm text-muted-foreground hover:text-foreground"
         >
           Cancel
         </button>

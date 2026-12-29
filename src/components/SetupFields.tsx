@@ -6,9 +6,9 @@ import { pastedPictures } from "@/lib/pasted";
 import { pictureKey } from "@/lib/types";
 
 export const INPUT =
-  "w-full rounded border border-border bg-input px-3 py-2 font-serif text-base text-foreground placeholder:text-muted-foreground/60 focus:border-gold focus:outline-none";
+  "w-full rounded border border-border bg-input px-3 py-2 font-serif text-base text-foreground placeholder:text-muted-foreground focus:border-gold focus:outline-none";
 export const SMALL_BUTTON =
-  "rounded border border-gold/50 bg-gold/10 px-3 py-1.5 text-xs uppercase tracking-[0.2em] text-gold hover:bg-gold/20 disabled:cursor-not-allowed disabled:opacity-50";
+  "rounded border border-gold/50 bg-gold/10 min-h-10 px-3.5 text-[13px] text-gold hover:bg-gold/20 disabled:cursor-not-allowed disabled:opacity-50";
 export const QUIET_BUTTON = "text-xs text-muted-foreground hover:text-gold disabled:opacity-50";
 
 interface FormAccess {
@@ -81,7 +81,7 @@ export function TextBox({ label, value, onChange, placeholder, rows = 1 }: TextP
   const shared = { value, placeholder, className: INPUT };
   return (
     <label className="block">
-      <span className="mb-1.5 block text-xs uppercase tracking-[0.2em] text-muted-foreground">{label}</span>
+      <span className="mb-1.5 block text-sm text-muted-foreground">{label}</span>
       {rows > 1 ? (
         <textarea {...shared} rows={rows} onChange={(e) => onChange(e.target.value)} />
       ) : (

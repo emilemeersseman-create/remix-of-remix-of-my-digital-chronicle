@@ -1,6 +1,10 @@
+import { useState } from "react";
+import { Face } from "@/components/Face";
+import { PortraitDialog } from "@/components/PortraitDialog";
 import { AddItem, Editable, Heading, type Box } from "@/components/MemoryEditor";
 import { DealingsLists } from "@/components/DealingsLists";
 import { applyEdit, type Edit } from "@/lib/edits";
+import { portraitOf } from "@/lib/portraits";
 import type { Campaign, Character, GenerationEntry, LedgerEntry, Leverage } from "@/lib/types";
 
 interface Props {
@@ -59,6 +63,8 @@ type LineList = "keyFacts" | "chronicle";
 /** Everything the AI remembers about the campaign, all of it open to correction. */
 export function LedgerPanel({ campaign, locked, onChange, onUse }: Props) {
   const { world } = campaign;
+  /** Whose portrait is open. */
+  const [face, setFace] = useState<string | null>(null);
   const edit = (e: Edit) => onChange((c) => applyEdit(c, e));
 
   const field = (
@@ -221,9 +227,7 @@ export function LedgerPanel({ campaign, locked, onChange, onUse }: Props) {
       </div>
 
       <div>
-        <div className="text-xs uppercase tracking-[0.3em] text-muted-foreground">
-          In-world date
-        </div>
+        <div className="text-sm text-muted-foreground">In-world date</div>
         {field(
           "currentDate",
           "In-world date",
@@ -242,7 +246,7 @@ export function LedgerPanel({ campaign, locked, onChange, onUse }: Props) {
       {entries("expenses", "Expenses", "No recurring expenses.")}
 
       <div className="rounded border border-gold/30 bg-background/60 p-4 shadow-gold">
-        <div className="text-xs uppercase tracking-[0.3em] text-muted-foreground">Net worth</div>
+        <div className="text-sm text-muted-foreground">Net worth</div>
         {field(
           "netWorth",
           "Net worth",
@@ -271,22 +275,38 @@ export function LedgerPanel({ campaign, locked, onChange, onUse }: Props) {
         )}
         <ul className="space-y-1.5">
           {[...world.characters].reverse().map((c) => (
-            <li key={c.name} className="border-b border-border/50 pb-1.5">
-              <Editable
-                boxes={CARD}
-                value={{ ...c }}
-                name={c.name}
-                locked={locked}
-                onSave={(v) =>
-                  nameTaken(v.name, c) ??
-                  edit({ kind: "item", key: "characters", label: "Characters", old: c, next: v })
-                }
-                onDelete={() =>
-                  edit({ kind: "item", key: "characters", label: "Characters", old: c })
-                }
+            <li key={c.name} className="flex items-start gap-3 border-b border-border/50 pb-1.5">
+              <button
+                type="button"
+                onClick={() => setFace(c.name)}
+                aria-label={`Portrait of ${c.name}`}
+                title="Choose or paint a portrait"
+                className="shrink-0 rounded-full"
               >
-                <CharacterCard character={c} />
-              </Editable>
+                <Face
+                  name={c.name}
+                  portrait={portraitOf(campaign, c.name)}
+                  size={40}
+                  className="hover:border-gold"
+                />
+              </button>
+              <div className="min-w-0 flex-1">
+                <Editable
+                  boxes={CARD}
+                  value={{ ...c }}
+                  name={c.name}
+                  locked={locked}
+                  onSave={(v) =>
+                    nameTaken(v.name, c) ??
+                    edit({ kind: "item", key: "characters", label: "Characters", old: c, next: v })
+                  }
+                  onDelete={() =>
+                    edit({ kind: "item", key: "characters", label: "Characters", old: c })
+                  }
+                >
+                  <CharacterCard character={c} />
+                </Editable>
+              </div>
             </li>
           ))}
         </ul>
@@ -370,6 +390,14 @@ export function LedgerPanel({ campaign, locked, onChange, onUse }: Props) {
           </p>
         </Editable>
       </div>
+      {face && (
+        <PortraitDialog
+          campaign={campaign}
+          name={face}
+          onChange={onChange}
+          onClose={() => setFace(null)}
+        />
+      )}
     </aside>
   );
 }

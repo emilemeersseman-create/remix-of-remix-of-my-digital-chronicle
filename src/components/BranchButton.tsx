@@ -19,7 +19,7 @@ export function BranchButton({ id, branching }: { id: string; branching: Branchi
         variant="outline"
         onClick={() => setDraft(branching.preview(id))}
         title="Copy the story up to here and try another path. This one stays as it is."
-        className="border-gold/40 font-serif text-xs uppercase tracking-[0.2em] text-gold-soft"
+        className="border-gold/40 text-[13px] text-gold-soft"
       >
         <GitBranch /> What if…
       </Button>
