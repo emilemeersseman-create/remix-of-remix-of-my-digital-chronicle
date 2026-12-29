@@ -89,6 +89,9 @@ const DECLINED = "Neither image model would make this picture. Try again with so
 const CLOSE =
   "Stay as close to the original as you can. Keep its centrepiece, how people sit, stand or lie, their expressions, the light, the colours, the materials, the mood and all objects. Wounds are seen from further away or in shadow. Children are always fully dressed.";
 
+/** Marks the error when there are not enough credits left for the second model. */
+const SECOND_TOO_DEAR = "second painter";
+
 /** How a declined scene is told again: each version is a little more careful than the one before. */
 const VERSIONS = [
   `${CLOSE} Change only this: an adult who is naked, also in a painting or statue, wears plain underwear or a bikini or other swimwear instead, whichever fits the time and place best. Describe the fabric and colour.`,
@@ -115,6 +118,7 @@ async function milder(scene: string, key: string, version: string): Promise<stri
       }),
     }),
   );
+  if (res.status === 402) throw new Error("PAYMENT_REQUIRED");
   if (!res.ok) throw new Error(DECLINED);
   const json = await res.json();
   logUsage("milder scene", json);
@@ -129,15 +133,19 @@ export async function paint(scene: string, key: string, faces: KnownFace[] = [])
     async () => painterPrompt(scene, faces),
     ...VERSIONS.map((v) => async () => painterPrompt(await milder(scene, key, v), faces, true)),
   ];
+  // With few credits left the second model can be too expensive while the first is not.
+  let onlyFirst = false;
   for (const [i, prompt] of attempts.entries()) {
     try {
-      return { ...(await paintPrompt(await prompt(), key, { faces })), milder: i };
+      return { ...(await paintPrompt(await prompt(), key, { faces, onlyFirst })), milder: i };
     } catch (e) {
-      if (!(e instanceof Error) || e.message !== DECLINED) throw e;
+      if (!(e instanceof Error)) throw e;
+      if (e.cause === SECOND_TOO_DEAR) onlyFirst = true;
+      else if (e.message !== DECLINED) throw e;
       console.error(`scene declined, version ${i} of ${VERSIONS.length}`);
     }
   }
-  throw new Error(DECLINED);
+  throw new Error(onlyFirst ? "PAYMENT_REQUIRED" : DECLINED);
 }
 
 /** The same request with example pictures goes to another address, as a form with files. */
@@ -156,7 +164,11 @@ async function withFaces(prompt: string, size: string, faces: KnownFace[]): Prom
 export async function paintPrompt(
   prompt: string,
   key: string,
-  { faces = [], size = "1024x1024" }: { faces?: KnownFace[]; size?: "1024x1024" | "1536x1024" } = {},
+  {
+    faces = [],
+    size = "1024x1024",
+    onlyFirst = false,
+  }: { faces?: KnownFace[]; size?: "1024x1024" | "1536x1024"; onlyFirst?: boolean } = {},
 ): Promise<Painting> {
   const first = faces.length
     ? await call("images/edits", key, await withFaces(prompt, size, faces))
@@ -179,6 +191,7 @@ export async function paintPrompt(
       throw new Error("The image service is not available right now. Please try again in a moment.");
   }
 
+  if (onlyFirst) throw new Error(DECLINED);
   const second = await call("chat/completions", key, {
     model: SECOND_PAINTER,
     messages: [
@@ -193,6 +206,10 @@ export async function paintPrompt(
       },
     ],
     modalities: ["image", "text"],
+  }).catch((e: unknown) => {
+    if (e instanceof Error && e.message === "PAYMENT_REQUIRED")
+      throw new Error(e.message, { cause: SECOND_TOO_DEAR });
+    throw e;
   });
   if (!second.ok) {
     console.error("second painter:", second.status, (await second.text()).slice(0, 500));
