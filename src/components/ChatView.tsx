@@ -2,8 +2,8 @@ import { memo, useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import { useServerFn } from "@tanstack/react-start";
 import { ImagePlus, X } from "lucide-react";
-import { playTurn, compressAndUpdate, describePicture } from "@/lib/chronicle.functions";
-import { promptMessages, shouldRecord, unrecordedMessages } from "@/lib/memory";
+import { playTurn, compressAndUpdate, describePicture, fillCharacters } from "@/lib/chronicle.functions";
+import { nextCardBatch, promptMessages, shouldRecord, unrecordedMessages } from "@/lib/memory";
 import { contentForAI, earlierPictureNotes, picturesToDescribe } from "@/lib/picture-notes";
 import { addPicture, loadPicture } from "@/lib/pictures";
 import { storage } from "@/lib/storage";
@@ -37,6 +37,7 @@ export function ChatView({ campaign, onUpdate }: Props) {
   const [adding, setAdding] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const [loading, setLoading] = useState(false);
+  const [fillingCards, setFillingCards] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const openerSent = useRef(false); // effects run twice in development
@@ -44,6 +45,7 @@ export function ChatView({ campaign, onUpdate }: Props) {
   const runTurn = useServerFn(playTurn);
   const runCompress = useServerFn(compressAndUpdate);
   const runDescribe = useServerFn(describePicture);
+  const runFill = useServerFn(fillCharacters);
 
   // The dev server occasionally returns its HMR reload page (FORCE_RELOAD HTML)
   // instead of JSON while Vite is re-optimizing deps. Detect that so we can
@@ -110,6 +112,27 @@ export function ChatView({ campaign, onUpdate }: Props) {
       }),
     );
     return { campaign: withDescriptions(c, described), images: images.slice(0, MAX_IMAGES), missed };
+  }
+
+  /** Give a campaign from before character cards its cards, once, from its saved messages. */
+  async function fillOlderCards(c: Campaign): Promise<Campaign> {
+    let next = c;
+    for (let batch = nextCardBatch(next); batch; batch = nextCardBatch(next)) {
+      setFillingCards(true);
+      const people = await runFill({
+        data: {
+          setup: next.setup,
+          characters: next.world.characters,
+          relationships: next.world.relationships,
+          messages: batch.messages.map((m) => ({ role: m.role, content: contentForAI(m) })),
+        },
+      });
+      next = { ...next, world: { ...next.world, ...people }, charactersThrough: batch.through };
+      storage.save(next);
+      onUpdate(next);
+    }
+    setFillingCards(false);
+    return next;
   }
 
   async function send(userText: string, isOpener = false, pictures: Picture[] = []) {
@@ -180,6 +203,7 @@ export function ChatView({ campaign, onUpdate }: Props) {
       // unrecorded (and in the prompt), and the next turn tries again.
       if (shouldRecord(working)) {
         try {
+          working = await fillOlderCards(working);
           const { world, summary } = await runCompress({
             data: {
               setup: working.setup,
@@ -188,7 +212,8 @@ export function ChatView({ campaign, onUpdate }: Props) {
               messagesToCompress: unrecordedMessages(working).map((m) => ({ role: m.role, content: contentForAI(m) })),
             },
           });
-          working = { ...working, world, summary, summarizedThrough: working.messages.length - 1 };
+          const through = working.messages.length - 1;
+          working = { ...working, world, summary, summarizedThrough: through, charactersThrough: through };
           storage.save(working);
           onUpdate(working);
         } catch (e) {
@@ -203,6 +228,7 @@ export function ChatView({ campaign, onUpdate }: Props) {
       else setError(msg);
     } finally {
       setLoading(false);
+      setFillingCards(false);
     }
   }
 
@@ -245,7 +271,7 @@ export function ChatView({ campaign, onUpdate }: Props) {
           ))}
           {loading && (
             <div className="divider-ornament text-sm italic">
-              <span>the Chronicler writes…</span>
+              <span>{fillingCards ? "writing cards for the people you met earlier, this happens once…" : "the Chronicler writes…"}</span>
             </div>
           )}
           {error && (

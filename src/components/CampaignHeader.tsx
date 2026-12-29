@@ -60,12 +60,13 @@ export function CampaignHeader({ campaign, allCampaigns, onSwitch, onNew, onDele
         messages: parsed.messages as Campaign["messages"],
         summary: typeof parsed.summary === "string" ? parsed.summary : "",
         summarizedThrough: typeof parsed.summarizedThrough === "number" ? parsed.summarizedThrough : -1,
+        charactersThrough: typeof parsed.charactersThrough === "number" ? parsed.charactersThrough : undefined,
         world: (parsed.world ?? {}) as Campaign["world"],
       };
       if (allCampaigns.some((c) => c.id === imported.id)) imported.id = crypto.randomUUID();
       storage.save(imported);
       storage.setActive(imported.id);
-      onUpdate(imported);
+      onUpdate(storage.get(imported.id) ?? imported);
     } catch {
       alert("That file could not be loaded. Please pick a campaign file exported from Chronicle.");
     }

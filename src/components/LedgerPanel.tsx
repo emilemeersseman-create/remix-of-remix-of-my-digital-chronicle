@@ -1,4 +1,4 @@
-import type { Campaign } from "@/lib/types";
+import type { Campaign, Character } from "@/lib/types";
 
 export function LedgerPanel({ campaign }: { campaign: Campaign }) {
   const { world } = campaign;
@@ -21,7 +21,22 @@ export function LedgerPanel({ campaign }: { campaign: Campaign }) {
 
       <Section title="Assets" items={world.assets} empty="No assets recorded." />
       <Section title="Liabilities" items={world.liabilities} empty="No debts." />
-      <Section title="Relationships" items={world.relationships} empty="No standing recorded." />
+      <div>
+        <Heading>Characters</Heading>
+        {world.characters.length === 0 ? (
+          <div className="text-xs italic text-muted-foreground">No one recorded yet.</div>
+        ) : (
+          <ul className="space-y-1.5">
+            {[...world.characters].reverse().map((c) => (
+              <li key={c.name} className="border-b border-border/50 pb-1.5">
+                <CharacterCard character={c} />
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      <Section title="Families and factions" items={world.relationships} empty="No standing recorded." />
 
       {world.generations.length > 0 && (
         <div>
@@ -77,6 +92,44 @@ export function LedgerPanel({ campaign }: { campaign: Campaign }) {
         </div>
       )}
     </aside>
+  );
+}
+
+function CharacterCard({ character: c }: { character: Character }) {
+  const details: [string, string | undefined][] = [
+    ["Also called", c.aliases.join(", ")],
+    ["Born", c.born],
+    ["Died", c.died],
+    ["Family", c.family],
+    ["Look and voice", c.look],
+    ["Wants", c.wants],
+    ["Last seen", c.lastSeen],
+  ];
+  return (
+    <details>
+      <summary className="cursor-pointer font-serif text-sm text-foreground">
+        {c.name}
+        {c.standing && <span className="text-xs italic text-gold-soft"> · {c.standing}</span>}
+      </summary>
+      <div className="mt-1 space-y-1 pl-3 font-serif text-xs text-foreground/80">
+        {c.who && <p>{c.who}</p>}
+        {details.map(
+          ([label, value]) =>
+            value && (
+              <p key={label}>
+                <span className="text-muted-foreground">{label}:</span> {value}
+              </p>
+            ),
+        )}
+        {c.history.length > 0 && (
+          <ul className="list-disc space-y-0.5 pl-4">
+            {c.history.map((h, i) => (
+              <li key={i}>{h}</li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </details>
   );
 }
 

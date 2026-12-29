@@ -1,5 +1,6 @@
 import type { Campaign } from "./types";
 import { emptyWorld } from "./types";
+import { readCharacters } from "./characters";
 
 const KEY = "chronicle.campaigns.v1";
 const ACTIVE = "chronicle.activeId.v1";
@@ -32,6 +33,7 @@ function normalize(c: Campaign): Campaign {
       expenses: Array.isArray(world.expenses) ? world.expenses : [],
       assets: Array.isArray(world.assets) ? world.assets : [],
       liabilities: Array.isArray(world.liabilities) ? world.liabilities : [],
+      characters: readCharacters(world.characters),
       relationships: Array.isArray(world.relationships) ? world.relationships : [],
       keyFacts: Array.isArray(world.keyFacts) ? world.keyFacts : [],
       chronicle: Array.isArray(world.chronicle) ? world.chronicle : [],
