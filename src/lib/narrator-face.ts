@@ -4,13 +4,13 @@ import type { Mouth } from "./talking-photo";
 
 /**
  * The narrator's face: the app's own drawing, a face the AI made up, or a
- * picture the player chose. Only the first two speak. A chosen picture may show
- * a real person, and the app never changes a real person's face.
+ * picture the player chose, which must not show a real person. A picture speaks
+ * once the app knows where its lips are.
  */
 export type NarratorFace =
   | { kind: "drawn" }
   | { kind: "painted"; image: string; mouth: Mouth }
-  | { kind: "photo"; image: string };
+  | { kind: "photo"; image: string; mouth?: Mouth };
 
 const KEY = "narratorFace";
 const DRAWN: NarratorFace = { kind: "drawn" };

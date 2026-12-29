@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { browserDb } from "./browser-db";
 import { backupName, newestBackups, oldBackups, oldSetupBackups, setupBackupName, setupBackups } from "./backup-files";
+import { isNarratorFile, narratorFile, narratorFileName, narratorFromFile, type PicturedFace } from "./narrator-file";
 import { WORDS } from "./ready-made";
 import { isEmpty, keptFromFile, missingFrom, startingPoints, type Kept } from "./starting-points";
 import type { Campaign } from "./types";
@@ -79,11 +80,11 @@ async function namesIn(from: Folder): Promise<string[]> {
 
 const read = async (from: Folder, name: string) => (await (await from.getFileHandle(name)).getFile()).text();
 
-async function writeFile(to: Folder, name: string, text: string) {
+async function writeFile(to: Folder, name: string, content: string | Blob) {
   const file = await to.getFileHandle(name, { create: true });
   // The old file is only replaced once the new one is complete.
   const out = await file.createWritable();
-  await out.write(text);
+  await out.write(content);
   await out.close();
 }
 
@@ -164,6 +165,12 @@ export interface Found {
   broken: number;
 }
 
+/** A narrator's picture in the folder. */
+export interface SavedNarrator {
+  name: string;
+  face: PicturedFace;
+}
+
 export const backup = {
   /** Pick up the folder chosen earlier. */
   async start(from: typeof source) {
@@ -235,6 +242,35 @@ export const backup = {
     set({ status: "on", error: undefined, help: undefined });
     backUpAll();
     return true;
+  },
+
+  /** Make sure there is a folder to use, asking the player where needed. Must follow a click. */
+  async ready(): Promise<boolean> {
+    if (state.status === "on") return true;
+    if (state.status === "paused") return backup.resume();
+    return state.status === "off" && backup.choose();
+  },
+
+  /** Save the narrator's picture. Both apps can load it, and it stays until the player deletes the file. */
+  async saveNarrator(face: PicturedFace) {
+    if (!folder) throw new Error("no backup folder");
+    await writeFile(folder, narratorFileName(face), new Blob([narratorFile(face)], { type: "image/jpeg" }));
+  },
+
+  /** The narrators' pictures in the folder, newest first. */
+  async narrators(): Promise<SavedNarrator[]> {
+    if (!folder) throw new Error("no backup folder");
+    const found: (SavedNarrator & { at: number })[] = [];
+    for (const name of (await namesIn(folder)).filter(isNarratorFile)) {
+      try {
+        const file = await (await folder.getFileHandle(name)).getFile();
+        const face = narratorFromFile(new Uint8Array(await file.arrayBuffer()));
+        if (face) found.push({ name, face, at: file.lastModified });
+      } catch (e) {
+        console.error(`${name} could not be read:`, e);
+      }
+    }
+    return found.sort((a, b) => b.at - a.at);
   },
 
   async stop() {

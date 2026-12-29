@@ -34,8 +34,7 @@ export function LoadBackup({ className, children, onLoaded, showHelp = false }: 
     ) : null;
 
   const start = async () => {
-    const ready = status === "on" || (status === "paused" ? await backup.resume() : await backup.choose());
-    if (!ready) return;
+    if (!(await backup.ready())) return;
     // Choosing a folder already brings its house rules along.
     if (status === "off") onLoaded();
     setFound(null);

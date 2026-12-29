@@ -16,12 +16,14 @@ import { openingAction, withDescriptions } from "@/lib/new-campaign";
 import { begin } from "@/lib/ready-made";
 import { presentNow, splitPresent, withWitnesses } from "@/lib/witnesses";
 import { storage } from "@/lib/storage";
+import { splitStatus } from "@/lib/status";
 import { splitSuggestions, withSuggestion } from "@/lib/suggestions";
 import { narrator } from "@/lib/narrator";
 import { ReadAloud } from "@/components/ReadAloud";
 import { SuggestedActions } from "@/components/SuggestedActions";
 import { BranchButton, type Branching } from "@/components/BranchButton";
 import { SceneStrip } from "@/components/SceneStrip";
+import { StatusList } from "@/components/StatusList";
 import { TurnActions } from "@/components/TurnActions";
 import { PictureAttachment, PictureView } from "@/components/PictureAttachment";
 import { Button } from "@/components/ui/button";
@@ -405,7 +407,7 @@ export function ChatView({ campaign, onUpdate, onChange, busy: loading, onBusy, 
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
       <div ref={scrollRef} className="flex-1 overflow-y-auto px-4 py-6 sm:px-8">
-        <div className="mx-auto max-w-3xl space-y-8">
+        <div className="space-y-8">
           {(campaign.setup.pictures?.length ?? 0) > 0 && (
             <div className="flex flex-wrap gap-3">
               {campaign.setup.pictures?.map((picture) => <PictureAttachment key={picture.id} compact picture={picture} />)}
@@ -429,6 +431,10 @@ export function ChatView({ campaign, onUpdate, onChange, busy: loading, onBusy, 
               {error}
             </div>
           )}
+          <StatusList
+            messages={campaign.messages}
+            className="rounded border border-border p-4 lg:hidden"
+          />
           {!loading && <SceneStrip campaign={campaign} onChange={onChange} />}
           {!loading && <TurnActions campaign={campaign} onUndo={undo} onRetry={retry} />}
           {!loading && campaign.messages.length === 0 && error && (
@@ -442,7 +448,7 @@ export function ChatView({ campaign, onUpdate, onChange, busy: loading, onBusy, 
       <form onSubmit={onSubmit} className="border-t border-border bg-card/60 p-4">
         <SuggestedActions suggestions={suggestions} disabled={loading} onPick={pick} />
         {pictures.length > 0 && (
-          <div className="mx-auto mb-3 flex max-w-3xl gap-2 overflow-x-auto">
+          <div className="mb-3 flex gap-2 overflow-x-auto">
             {pictures.map((picture) => (
               <div key={picture.id} className="relative shrink-0">
                 <PictureView picture={picture} className="h-24 w-24 object-cover" />
@@ -458,7 +464,7 @@ export function ChatView({ campaign, onUpdate, onChange, busy: loading, onBusy, 
             ))}
           </div>
         )}
-        <div className="mx-auto flex max-w-3xl gap-3">
+        <div className="flex gap-3">
           <button
             type="button"
             onClick={() => fileRef.current?.click()}
@@ -506,7 +512,7 @@ export function ChatView({ campaign, onUpdate, onChange, busy: loading, onBusy, 
             Act
           </button>
         </div>
-        <div className="mx-auto mt-2 max-w-3xl text-center text-xs text-muted-foreground">
+        <div className="mt-2 text-center text-xs text-muted-foreground">
           Enter to act · Shift+Enter for a new line · (OOC: ...) to instruct the AI
         </div>
       </form>
@@ -533,9 +539,9 @@ const MessageItem = memo(function MessageItem({
 }) {
   return role === "assistant" ? (
     <article className="prose-chronicle">
-      <ReactMarkdown>{splitSuggestions(content).story}</ReactMarkdown>
+      <ReactMarkdown>{splitStatus(content).story}</ReactMarkdown>
       {illustration?.image && (
-        <img src={illustration.image} alt="Illustration of this scene" className="mt-4 block w-full rounded border border-gold/30" />
+        <img src={illustration.image} alt="Illustration of this scene" className="mt-4 block w-full max-w-3xl rounded border border-gold/30" />
       )}
       {illustration?.second && (
         <p className="mt-2 text-xs text-muted-foreground">

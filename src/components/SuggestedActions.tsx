@@ -13,7 +13,7 @@ export function SuggestedActions({ suggestions, disabled, onPick }: Props) {
     <div
       role="group"
       aria-label="Suggested actions"
-      className="mx-auto mb-3 grid max-w-3xl gap-2 sm:grid-cols-3"
+      className="mb-3 flex snap-x gap-2 overflow-x-auto sm:grid sm:grid-cols-3 sm:overflow-visible"
     >
       {suggestions.map((text) => (
         <Button
@@ -21,11 +21,10 @@ export function SuggestedActions({ suggestions, disabled, onPick }: Props) {
           type="button"
           variant="outline"
           disabled={disabled}
-          title={text}
           onClick={() => onPick(text)}
-          className="h-auto items-start justify-start whitespace-normal border-gold/40 px-3 py-2 text-left font-serif text-sm font-normal leading-snug text-foreground/90 hover:bg-gold/10 hover:text-gold"
+          className="h-auto w-[78%] shrink-0 snap-start items-start sm:w-auto justify-start whitespace-normal border-gold/40 px-3 py-2 text-left font-serif text-sm font-normal leading-snug text-foreground/90 hover:bg-gold/10 hover:text-gold"
         >
-          <span className="line-clamp-2 sm:line-clamp-4">{text}</span>
+          <span className="min-w-0 break-words">{text}</span>
         </Button>
       ))}
     </div>

@@ -9,6 +9,7 @@ import { AskPanel } from "@/components/AskPanel";
 import { NarratorFigure } from "@/components/NarratorFigure";
 import { SaveNotice } from "@/components/SaveNotice";
 import { SceneBanner } from "@/components/SceneBanner";
+import { StatusList } from "@/components/StatusList";
 import { useWide } from "@/hooks/use-wide";
 import { storage } from "@/lib/storage";
 import { actionUsing } from "@/lib/dealings";
@@ -138,6 +139,10 @@ function Index() {
       <SaveNotice />
       <SceneBanner campaign={campaign}>{!wide && narratorFigure(true)}</SceneBanner>
       <div className="relative flex min-h-0 flex-1">
+        <StatusList
+          messages={campaign.messages}
+          className="hidden w-52 shrink-0 overflow-y-auto border-r border-border px-5 py-6 lg:block xl:w-64 xl:px-6"
+        />
         <ChatView
           key={campaign.id}
           campaign={campaign}
@@ -156,7 +161,7 @@ function Index() {
         {(wide || panel) && (
           <aside
             aria-label="Beside the story"
-            className="absolute inset-0 z-10 flex min-h-0 flex-col bg-background lg:static lg:w-88 lg:shrink-0"
+            className="absolute inset-0 z-10 flex min-h-0 flex-col bg-background lg:static lg:w-72 lg:shrink-0 xl:w-88"
           >
             {wide && <div className={panel ? "px-6 pb-4" : "px-6 pt-2"}>{narratorFigure(!!panel)}</div>}
             {panel && (

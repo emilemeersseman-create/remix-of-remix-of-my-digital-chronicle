@@ -15,7 +15,7 @@ export function NarratorPicture({ face }: { face: NarratorFace }) {
       <div className="narrator-breath h-full w-full">
         {face.kind === "drawn" ? (
           <DrawnNarrator />
-        ) : face.kind === "painted" ? (
+        ) : face.mouth ? (
           <TalkingPhoto image={face.image} mouth={face.mouth} />
         ) : (
           <img src={face.image} alt="" className="block h-full w-full object-cover" />

@@ -4,6 +4,7 @@ import { NarratorPicture } from "@/components/NarratorFigure";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { whyFailed } from "@/lib/ai-errors";
+import { backup, useBackup, type SavedNarrator } from "@/lib/backup";
 import { narrator, useNarrator } from "@/lib/narrator";
 import { setNarratorFace, useNarratorFace, type NarratorFace } from "@/lib/narrator-face";
 import { findMouth, paintNarrator } from "@/lib/portrait.functions";
@@ -24,6 +25,11 @@ export function NarratorFaceDialog({ onClose }: { onClose: () => void }) {
   const [working, setWorking] = useState(false);
   const [error, setError] = useState("");
   const [placing, setPlacing] = useState(false);
+  const [note, setNote] = useState("");
+  /** Pictures found in the backup folder, to choose from. */
+  const [saved, setSaved] = useState<SavedNarrator[] | null>(null);
+  const { status, folder, help } = useBackup();
+  const folders = status !== "unsupported" && status !== "framed";
   const fileRef = useRef<HTMLInputElement>(null);
   const runPaint = useServerFn(paintNarrator);
   const runFind = useServerFn(findMouth);
@@ -34,20 +40,25 @@ export function NarratorFaceDialog({ onClose }: { onClose: () => void }) {
       setError("This browser could not keep that face, so it is gone when you close the page.");
     });
 
+  /** Look for the lips in a picture, so it can speak. The player can put them right afterwards. */
+  const speakWith = async (kind: "painted" | "photo", image: string) => {
+    const mouth = await runFind({ data: { image } })
+      .then((r) => r.mouth)
+      .catch((e) => {
+        console.error("the lips were not found:", e);
+        return null;
+      });
+    await wear({ kind, image, mouth: mouth ?? USUAL });
+    setPlacing(!mouth);
+  };
+
   const paint = async () => {
     setWorking(true);
     setError("");
     try {
       const painted = await runPaint({ data: { look } });
       const image = await squarePicture(painted.image, SIZE);
-      const mouth = await runFind({ data: { image } })
-        .then((r) => r.mouth)
-        .catch((e) => {
-          console.error("the lips were not found:", e);
-          return null;
-        });
-      await wear({ kind: "painted", image, mouth: mouth ?? USUAL });
-      setPlacing(!mouth);
+      await speakWith("painted", image);
     } catch (e) {
       console.error("the narrator could not be painted:", e);
       setError(whyFailed(e, "The narrator could not be painted. Please try again."));
@@ -58,18 +69,49 @@ export function NarratorFaceDialog({ onClose }: { onClose: () => void }) {
 
   const choose = async (file?: File) => {
     if (!file) return;
+    setWorking(true);
     setError("");
     try {
-      await wear({ kind: "photo", image: await squarePicture(file, SIZE) });
-      setPlacing(false);
+      const image = await squarePicture(file, SIZE);
+      await wear({ kind: "photo", image });
+      await speakWith("photo", image);
     } catch (e) {
       setError(e instanceof Error ? e.message : "That picture could not be used.");
+    } finally {
+      setWorking(false);
     }
   };
 
-  const mouth = face.kind === "painted" ? face.mouth : null;
+  /** Do something with the backup folder, after asking for one if there is none. */
+  const withFolder = async (work: () => Promise<void>) => {
+    setError("");
+    setNote("");
+    if (!(await backup.ready())) return;
+    try {
+      await work();
+    } catch (e) {
+      console.error("the backup folder failed:", e);
+      setError("The backup folder could not be used. Check that it still exists.");
+    }
+  };
+
+  const save = () =>
+    withFolder(async () => {
+      if (face.kind === "drawn") return;
+      await backup.saveNarrator(face);
+      setNote("Her picture is in your backup folder.");
+    });
+
+  const lookInFolder = () =>
+    withFolder(async () => {
+      const all = await backup.narrators();
+      setSaved(all);
+      if (all.length === 0) setNote("There is no narrator picture in your backup folder yet.");
+    });
+
+  const mouth = face.kind === "drawn" ? null : (face.mouth ?? null);
   const move = (change: Partial<Mouth>) =>
-    face.kind === "painted" && void wear({ ...face, mouth: { ...face.mouth, ...change } });
+    face.kind !== "drawn" && mouth && void wear({ ...face, mouth: { ...mouth, ...change } });
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
@@ -89,6 +131,20 @@ export function NarratorFaceDialog({ onClose }: { onClose: () => void }) {
             />
           )}
         </div>
+
+        {face.kind === "photo" && !mouth && (
+          <Button
+            type="button"
+            variant="outline"
+            disabled={working}
+            onClick={() => {
+              setWorking(true);
+              void speakWith("photo", face.image).finally(() => setWorking(false));
+            }}
+          >
+            {working ? "Looking for her lips…" : "Let her speak"}
+          </Button>
+        )}
 
         {mouth && (
           <div className="space-y-2">
@@ -140,9 +196,10 @@ export function NarratorFaceDialog({ onClose }: { onClose: () => void }) {
         )}
 
         <DialogDescription>
-          A painted face looks like a photograph, is made up, and costs about as much as two or
-          three messages, once. Her lips move while she reads. A picture you choose is free, but
-          stays still: the app doesn't move the lips of someone who may be real.
+          Her lips move while she reads. A painted face looks like a photograph, is made up, and
+          costs about as much as two or three messages, once. Your own picture only costs a small
+          look by the AI to find her lips. Use a face that is made up, not a real person, and
+          preferably one that looks straight ahead with her mouth closed.
         </DialogDescription>
 
         <div className="space-y-2">
@@ -179,7 +236,7 @@ export function NarratorFaceDialog({ onClose }: { onClose: () => void }) {
             className="border-gold/60 text-gold"
           >
             {working
-              ? "Painting her…"
+              ? "One moment…"
               : face.kind === "painted"
                 ? "Paint a new face"
                 : "Paint a lifelike face"}
@@ -206,6 +263,67 @@ export function NarratorFaceDialog({ onClose }: { onClose: () => void }) {
             >
               Back to the drawing
             </Button>
+          )}
+        </div>
+        <div className="space-y-3 border-t border-border pt-4">
+          <p className="text-sm text-muted-foreground">
+            {folders
+              ? `Keep her picture in your backup folder${folder ? ` "${folder}"` : ""}. Both apps can load it from there.`
+              : status === "framed"
+                ? "To keep her picture in a backup folder, open the app in its own tab."
+                : "Keeping her picture in a backup folder needs Microsoft Edge or Chrome on a computer."}
+          </p>
+          {folders && (
+            <div className="flex flex-wrap gap-2">
+              {face.kind !== "drawn" && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={working}
+                  onClick={() => void save()}
+                >
+                  Save to backup folder
+                </Button>
+              )}
+              <Button
+                type="button"
+                variant="outline"
+                disabled={working}
+                onClick={() => void lookInFolder()}
+              >
+                Load from backup folder
+              </Button>
+            </div>
+          )}
+          {saved && saved.length > 0 && (
+            <div role="group" aria-label="Saved narrators" className="grid grid-cols-4 gap-2">
+              {saved.map((s) => (
+                <button
+                  key={s.name}
+                  type="button"
+                  disabled={working}
+                  aria-label={`Use ${s.name}`}
+                  title={s.name}
+                  onClick={() => {
+                    setPlacing(false);
+                    setSaved(null);
+                    void wear(s.face);
+                  }}
+                  className="overflow-hidden rounded border border-border hover:border-gold"
+                >
+                  <img
+                    src={s.face.image}
+                    alt=""
+                    className="block aspect-square w-full object-cover"
+                  />
+                </button>
+              ))}
+            </div>
+          )}
+          {(note || help) && (
+            <p role="status" className="text-sm text-gold-soft">
+              {note || help}
+            </p>
           )}
         </div>
         {error && (
