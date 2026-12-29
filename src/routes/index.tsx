@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { CampaignSetup } from "@/components/CampaignSetup";
 import { ChatView } from "@/components/ChatView";
 import { CampaignHeader } from "@/components/CampaignHeader";
+import { LedgerPanel } from "@/components/LedgerPanel";
 import { storage } from "@/lib/storage";
 import type { Campaign } from "@/lib/types";
 
@@ -15,6 +16,7 @@ function Index() {
   const [all, setAll] = useState<Campaign[]>([]);
   const [creatingNew, setCreatingNew] = useState(false);
   const [hydrated, setHydrated] = useState(false);
+  const [ledgerOpen, setLedgerOpen] = useState(false);
 
   useEffect(() => {
     const list = storage.list();
@@ -25,6 +27,8 @@ function Index() {
       storage.setActive(active.id);
       setCampaign(active);
     }
+    // Open by default only where it fits beside the story.
+    setLedgerOpen(window.matchMedia("(min-width: 1024px)").matches);
     setHydrated(true);
   }, []);
 
@@ -51,6 +55,8 @@ function Index() {
       <CampaignHeader
         campaign={campaign}
         allCampaigns={all}
+        ledgerOpen={ledgerOpen}
+        onToggleLedger={() => setLedgerOpen((o) => !o)}
         onUpdate={(c) => {
           setCampaign(c);
           refresh();
@@ -76,7 +82,7 @@ function Index() {
           }
         }}
       />
-      <div className="flex min-h-0 flex-1">
+      <div className="relative flex min-h-0 flex-1">
         <ChatView
           campaign={campaign}
           onUpdate={(c) => {
@@ -84,6 +90,11 @@ function Index() {
             refresh();
           }}
         />
+        {ledgerOpen && (
+          <div className="absolute inset-y-0 right-0 z-10 w-full max-w-sm bg-background lg:static lg:w-80 lg:shrink-0">
+            <LedgerPanel campaign={campaign} />
+          </div>
+        )}
       </div>
     </div>
   );

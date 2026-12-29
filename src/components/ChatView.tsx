@@ -2,11 +2,9 @@ import { memo, useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import { useServerFn } from "@tanstack/react-start";
 import { playTurn, compressAndUpdate } from "@/lib/chronicle.functions";
+import { promptMessages, shouldRecord, unrecordedMessages } from "@/lib/memory";
 import { storage } from "@/lib/storage";
 import type { Campaign, ChatMessage } from "@/lib/types";
-
-const KEEP_RECENT = 12; // verbatim recent messages sent to AI
-const COMPRESS_TRIGGER = 20; // when uncompressed messages exceed this, compress
 
 interface Props {
   campaign: Campaign;
@@ -18,6 +16,7 @@ export function ChatView({ campaign, onUpdate }: Props) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const openerSent = useRef(false); // effects run twice in development
 
   const runTurn = useServerFn(playTurn);
   const runCompress = useServerFn(compressAndUpdate);
@@ -46,7 +45,8 @@ export function ChatView({ campaign, onUpdate }: Props) {
 
   // Kick off opening narration when campaign is brand new.
   useEffect(() => {
-    if (campaign.messages.length === 0 && !loading) {
+    if (campaign.messages.length === 0 && !loading && !openerSent.current) {
+      openerSent.current = true;
       void send("Begin the chronicle. Set the scene of where I am, what I have, and what I am about to do.", true);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -74,12 +74,10 @@ export function ChatView({ campaign, onUpdate }: Props) {
     }
 
     try {
-      // Build recent window — slice from messages AFTER summarizedThrough.
-      const tail = working.messages.slice(Math.max(working.summarizedThrough + 1, working.messages.length - KEEP_RECENT));
       // Remove the just-added user message from history (it's sent as userMessage).
       const recent = isOpener
         ? []
-        : tail.slice(0, -1).map((m) => ({ role: m.role, content: m.content }));
+        : promptMessages(working).slice(0, -1).map((m) => ({ role: m.role, content: m.content }));
 
       const { narration } = await withRetry(() =>
         runTurn({
@@ -104,49 +102,25 @@ export function ChatView({ campaign, onUpdate }: Props) {
       storage.save(working);
       onUpdate(working);
 
-      // Compression pass: if uncompressed grows too large, summarize the older half.
-      const uncompressedCount = working.messages.length - (working.summarizedThrough + 1);
-      if (uncompressedCount > COMPRESS_TRIGGER) {
-        const compressUpTo = working.messages.length - KEEP_RECENT; // keep last KEEP_RECENT verbatim
-        const slice = working.messages.slice(working.summarizedThrough + 1, compressUpTo);
-        if (slice.length > 0) {
-          try {
-            const { world, summary } = await runCompress({
-              data: {
-                setup: working.setup,
-                previousSummary: working.summary,
-                world: working.world,
-                messagesToCompress: slice.map((m) => ({ role: m.role, content: m.content })),
-              },
-            });
-            working = {
-              ...working,
-              world,
-              summary,
-              summarizedThrough: compressUpTo - 1,
-            };
-            storage.save(working);
-            onUpdate(working);
-          } catch (e) {
-            console.error("compression failed (non-fatal):", e);
-          }
-        }
-      } else if (working.messages.length % 4 === 0) {
-        // Lightweight world refresh every few turns even before compression triggers
+      // Fold new messages into the record. Each message is folded exactly once, so
+      // income and expenses are never counted twice. On failure the messages stay
+      // unrecorded (and in the prompt), and the next turn tries again.
+      if (shouldRecord(working)) {
         try {
-          const slice = working.messages.slice(working.summarizedThrough + 1);
           const { world, summary } = await runCompress({
             data: {
               setup: working.setup,
               previousSummary: working.summary,
               world: working.world,
-              messagesToCompress: slice.map((m) => ({ role: m.role, content: m.content })),
+              messagesToCompress: unrecordedMessages(working).map((m) => ({ role: m.role, content: m.content })),
             },
           });
-          working = { ...working, world, summary };
+          working = { ...working, world, summary, summarizedThrough: working.messages.length - 1 };
           storage.save(working);
           onUpdate(working);
-        } catch { /* ignore */ }
+        } catch (e) {
+          console.error("record update failed (will retry next turn):", e);
+        }
       }
     } catch (e) {
       const msg = e instanceof Error ? e.message : "Something went wrong.";

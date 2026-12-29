@@ -101,7 +101,7 @@ YOUR ROLE:
 - Keep narration tight: 2–5 short paragraphs per turn. Quality over length.
 - If the active character dies, retires, or hands over their estate, smoothly transition to an heir or successor (note this in the chronicle and generations log). Continue the campaign through the new character.
 
-PERSISTENT WORLD STATE (canonical — treat as truth, do not contradict):
+PERSISTENT WORLD STATE (canonical — treat as truth, do not contradict; it can lag a turn or two behind, so where the latest messages show newer dates, amounts or events, the messages win. Never apply a transaction twice):
 - In-world date: ${world.currentDate || "(not yet set — establish on first turn)"}
 - Location: ${world.location || "(establish on first turn)"}
 - Currency: ${world.currency || "(set on first turn)"}
@@ -323,6 +323,6 @@ ${transcript}`;
         currentDate: world.currentDate ?? data.world.currentDate,
         location: world.location ?? data.world.location,
       },
-      summary: newSummary as string,
+      summary: typeof newSummary === "string" && newSummary ? newSummary : data.previousSummary,
     };
   });

@@ -10,6 +10,8 @@ interface Props {
   onNew: () => void;
   onDelete: () => void;
   onUpdate: (c: Campaign) => void;
+  ledgerOpen: boolean;
+  onToggleLedger: () => void;
 }
 
 function downloadBlob(blob: Blob, filename: string) {
@@ -28,7 +30,7 @@ function safeFilename(title: string) {
   return `chronicle-${base || "campaign"}.json`;
 }
 
-export function CampaignHeader({ campaign, allCampaigns, onSwitch, onNew, onDelete, onUpdate }: Props) {
+export function CampaignHeader({ campaign, allCampaigns, onSwitch, onNew, onDelete, onUpdate, ledgerOpen, onToggleLedger }: Props) {
   const [open, setOpen] = useState(false);
   const [paceOpen, setPaceOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -88,6 +90,16 @@ export function CampaignHeader({ campaign, allCampaigns, onSwitch, onNew, onDele
         </div>
       </div>
       <div className="relative flex items-center gap-2">
+        <button
+          onClick={onToggleLedger}
+          aria-pressed={ledgerOpen}
+          title="Show or hide your finances, relationships and family line"
+          className={`rounded border px-3 py-1.5 text-xs uppercase tracking-[0.2em] hover:border-gold hover:text-gold ${
+            ledgerOpen ? "border-gold text-gold" : "border-border text-muted-foreground"
+          }`}
+        >
+          Ledger
+        </button>
         <div className="relative">
           <button
             onClick={() => setPaceOpen((o) => !o)}
