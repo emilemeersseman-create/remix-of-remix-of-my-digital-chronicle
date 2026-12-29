@@ -1,9 +1,13 @@
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import { useServerFn } from "@tanstack/react-start";
 import { ImagePlus, X } from "lucide-react";
-import { playTurn, compressAndUpdate, describePicture, fillCharacters } from "@/lib/chronicle.functions";
+import { playTurn, compressAndUpdate, describePicture, fillCharacters, paintScene } from "@/lib/chronicle.functions";
 import { nextCardBatch, promptMessages, shouldRecord, unrecordedMessages } from "@/lib/memory";
+import { correctionsSince } from "@/lib/edits";
+import { sceneForPainter } from "@/lib/illustration";
+import { withOocRulings } from "@/lib/ooc";
+import { lastActionIndex, undoLastAction, withCheckpoint, withoutLastReply } from "@/lib/undo";
 import { contentForAI, earlierPictureNotes, picturesToDescribe } from "@/lib/picture-notes";
 import { addPicture, loadPicture } from "@/lib/pictures";
 import { storage } from "@/lib/storage";
@@ -11,12 +15,27 @@ import { splitSuggestions, withSuggestion } from "@/lib/suggestions";
 import { narrator } from "@/lib/narrator";
 import { ReadAloud } from "@/components/ReadAloud";
 import { SuggestedActions } from "@/components/SuggestedActions";
+import { TurnActions } from "@/components/TurnActions";
+import { Button } from "@/components/ui/button";
 import type { Campaign, ChatMessage, Picture } from "@/lib/types";
 
 interface Props {
   campaign: Campaign;
   onUpdate: (c: Campaign) => void;
+  /** True while the Chronicler is writing for this campaign, even if the player left and came back. */
+  busy: boolean;
+  onBusy: (busy: boolean) => void;
 }
+
+interface Illustration {
+  image?: string;
+  /** Painted by the second model, after the first declined. */
+  second?: boolean;
+  loading: boolean;
+  error?: string;
+}
+
+const OPENING = "Begin the chronicle. Set the scene of where I am, what I have, and what I am about to do.";
 
 /** The server accepts this many pictures per action; any others arrive as descriptions. */
 const MAX_IMAGES = 6;
@@ -33,15 +52,15 @@ function withDescriptions(c: Campaign, described: Map<string, string>): Campaign
   };
 }
 
-export function ChatView({ campaign, onUpdate }: Props) {
+export function ChatView({ campaign, onUpdate, busy: loading, onBusy }: Props) {
   const [input, setInput] = useState("");
   const [pictures, setPictures] = useState<Picture[]>([]);
   const [adding, setAdding] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const textRef = useRef<HTMLTextAreaElement>(null);
-  const [loading, setLoading] = useState(false);
   const [fillingCards, setFillingCards] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [illustrations, setIllustrations] = useState<Record<string, Illustration>>({});
   const scrollRef = useRef<HTMLDivElement>(null);
   const openerSent = useRef(false); // effects run twice in development
 
@@ -49,6 +68,15 @@ export function ChatView({ campaign, onUpdate }: Props) {
   const runCompress = useServerFn(compressAndUpdate);
   const runDescribe = useServerFn(describePicture);
   const runFill = useServerFn(fillCharacters);
+
+  const runPaint = useServerFn(paintScene);
+
+  /** Save what the turn changed so far, and show it. */
+  const persist = (turn: Campaign): Campaign => {
+    const saved = storage.saveTurn(turn);
+    onUpdate(saved);
+    return saved;
+  };
 
   // The dev server occasionally returns its HMR reload page (FORCE_RELOAD HTML)
   // instead of JSON while Vite is re-optimizing deps. Detect that so we can
@@ -86,7 +114,7 @@ export function ChatView({ campaign, onUpdate }: Props) {
   useEffect(() => {
     if (campaign.messages.length === 0 && !loading && !openerSent.current) {
       openerSent.current = true;
-      void send("Begin the chronicle. Set the scene of where I am, what I have, and what I am about to do.", true);
+      void reply(campaign);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -130,49 +158,32 @@ export function ChatView({ campaign, onUpdate }: Props) {
           messages: batch.messages.map((m) => ({ role: m.role, content: contentForAI(m) })),
         },
       });
-      next = { ...next, world: { ...next.world, ...people }, charactersThrough: batch.through };
-      storage.save(next);
-      onUpdate(next);
+      next = persist({ ...next, world: { ...next.world, ...people }, charactersThrough: batch.through });
     }
     setFillingCards(false);
     return next;
   }
 
-  async function send(userText: string, isOpener = false, pictures: Picture[] = []) {
+  /**
+   * Have the Chronicler answer the newest action, or open the story when there
+   * is none. When a new reply fails, `previous` brings the old one back.
+   */
+  async function reply(start: Campaign, previous?: Campaign) {
     setError(null);
-    setLoading(true);
-
-    const userMsg: ChatMessage = {
-      id: crypto.randomUUID(),
-      role: "user",
-      content: userText,
-      ts: Date.now(),
-      pictures,
-    };
-
-    // Snapshot pre-send state, then optimistically add user message.
-    let working: Campaign = isOpener
-      ? campaign
-      : { ...campaign, messages: [...campaign.messages, userMsg] };
-
-    if (!isOpener) {
-      storage.save(working);
-      onUpdate(working);
-    }
+    onBusy(true);
+    let working = start;
+    let answered = false;
 
     try {
-      const seen = await lookAtPictures(working, pictures);
+      const isOpener = working.messages.length === 0;
+      const seen = await lookAtPictures(working, working.messages.at(-1)?.pictures ?? []);
       if (seen.campaign !== working) {
         working = seen.campaign;
-        storage.save(working);
-        onUpdate(working);
+        if (!previous) working = persist(working);
       }
 
       const sent = promptMessages(working);
-      // Remove the just-added user message from history (it's sent as userMessage).
-      const recent = isOpener
-        ? []
-        : sent.slice(0, -1).map((m) => ({ role: m.role, content: contentForAI(m) }));
+      const firstSent = working.messages.length - sent.length;
 
       const { narration } = await withRetry(() =>
         runTurn({
@@ -180,13 +191,17 @@ export function ChatView({ campaign, onUpdate }: Props) {
             setup: working.setup,
             summary: working.summary,
             world: working.world,
-            recentMessages: recent,
-            userMessage: isOpener ? userText : contentForAI(sent[sent.length - 1]),
+            // The newest action goes separately, as userMessage.
+            recentMessages: sent.slice(0, -1).map((m) => ({ role: m.role, content: contentForAI(m) })),
+            userMessage: isOpener ? OPENING : contentForAI(sent[sent.length - 1]),
             images: seen.images,
-            pictureNotes: earlierPictureNotes(working.messages, working.messages.length - sent.length),
+            pictureNotes: earlierPictureNotes(working.messages, firstSent),
+            rulings: (working.rulings ?? []).map((r) => r.text),
+            corrections: correctionsSince(working, firstSent),
           },
         }),
       );
+      if (!narration.trim()) throw new Error("The Chronicler sent back an empty reply. Please try again.");
 
       const aiMsg: ChatMessage = {
         id: crypto.randomUUID(),
@@ -195,9 +210,8 @@ export function ChatView({ campaign, onUpdate }: Props) {
         ts: Date.now(),
       };
 
-      working = { ...working, messages: [...working.messages, aiMsg] };
-      storage.save(working);
-      onUpdate(working);
+      working = persist({ ...working, messages: [...working.messages, aiMsg] });
+      answered = true;
       if (shownId.current === working.id) narrator.autoRead(aiMsg.id, aiMsg.content);
       if (seen.missed) setError(PICTURE_MISSED);
 
@@ -217,27 +231,97 @@ export function ChatView({ campaign, onUpdate }: Props) {
                 role: m.role,
                 content: splitSuggestions(contentForAI(m)).story,
               })),
+              rulings: (working.rulings ?? []).map((r) => r.text),
+              corrections: correctionsSince(working, working.summarizedThrough + 1),
             },
           });
           const through = working.messages.length - 1;
-          working = { ...working, world, summary, summarizedThrough: through, charactersThrough: through };
-          storage.save(working);
-          onUpdate(working);
+          working = persist({
+            ...withCheckpoint(working),
+            world,
+            summary,
+            summarizedThrough: through,
+            charactersThrough: through,
+          });
         } catch (e) {
           console.error("record update failed (will retry next turn):", e);
         }
       }
     } catch (e) {
+      if (previous && !answered) persist(previous);
       const msg = e instanceof Error ? e.message : "Something went wrong.";
       if (msg.includes("RATE_LIMIT")) setError("You're sending turns too quickly. Wait a moment and try again.");
       else if (msg.includes("PAYMENT_REQUIRED")) setError("AI credits exhausted. Add credits in Settings → Workspace → Usage.");
       else if (isTransientReload(e)) setError("The connection hiccuped while reloading. Please try that action again.");
       else setError(msg);
     } finally {
-      setLoading(false);
       setFillingCards(false);
+      onBusy(false);
     }
   }
+
+  function send(text: string, pictures: Picture[]) {
+    const message: ChatMessage = {
+      id: crypto.randomUUID(),
+      role: "user",
+      content: text,
+      ts: Date.now(),
+      pictures,
+    };
+    const next = storage.update(campaign.id, (c) =>
+      withOocRulings({ ...c, messages: [...c.messages, message] }, message),
+    );
+    if (!next) return;
+    onUpdate(next);
+    void reply(next);
+  }
+
+  /** Answer the newest action again. The old reply stays saved until a new one arrives. */
+  const retry = () => {
+    const now = storage.get(campaign.id);
+    const base = now && withoutLastReply(now);
+    if (!base) return;
+    narrator.stop();
+    onUpdate(base);
+    void reply(base, base === now ? undefined : now);
+  };
+
+  /** Take the newest action back, and return its words to the text box. */
+  const undo = () => {
+    const now = storage.get(campaign.id);
+    const before = now && undoLastAction(now);
+    if (!before) return;
+    const action = now.messages[lastActionIndex(now)];
+    narrator.stop();
+    setError(null);
+    onUpdate(storage.save(before));
+    setInput((typed) => [action.content, typed.trim()].filter(Boolean).join("\n"));
+    setPictures((added) => [...(action.pictures ?? []), ...added]);
+    textRef.current?.focus();
+  };
+
+  // Stays the same between renders, so a long story is not redrawn while typing.
+  const campaignRef = useRef(campaign);
+  campaignRef.current = campaign;
+  const paint = useCallback(async (id: string, content: string) => {
+    const show = (illustration: Illustration) => setIllustrations((all) => ({ ...all, [id]: { ...all[id], ...illustration } }));
+    show({ loading: true, error: undefined });
+    try {
+      const painting = await runPaint({ data: { scene: sceneForPainter(campaignRef.current, content) } });
+      show({ ...painting, loading: false });
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "";
+      show({
+        loading: false,
+        error: msg.includes("RATE_LIMIT")
+          ? "Too many illustrations too quickly. Try again in a moment."
+          : msg.includes("PAYMENT_REQUIRED")
+            ? "AI credits exhausted. Add credits in Settings → Workspace → Usage."
+            : msg || "The scene could not be painted.",
+      });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const onSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -245,7 +329,7 @@ export function ChatView({ campaign, onUpdate }: Props) {
     if ((!text && pictures.length === 0) || loading || adding) return;
     setInput("");
     setPictures([]);
-    void send(text, false, pictures);
+    send(text, pictures);
   };
 
   const onFiles = async (files: File[]) => {
@@ -284,7 +368,7 @@ export function ChatView({ campaign, onUpdate }: Props) {
             </div>
           )}
           {campaign.messages.map((m) => (
-            <MessageItem key={m.id} id={m.id} role={m.role} content={m.content} pictures={m.pictures} />
+            <MessageItem key={m.id} id={m.id} role={m.role} content={m.content} pictures={m.pictures} illustration={illustrations[m.id]} onPaint={paint} />
           ))}
           {loading && (
             <div className="divider-ornament text-sm italic">
@@ -295,6 +379,12 @@ export function ChatView({ campaign, onUpdate }: Props) {
             <div className="rounded border border-destructive/50 bg-destructive/10 p-4 text-sm text-destructive-foreground">
               {error}
             </div>
+          )}
+          {!loading && <TurnActions campaign={campaign} onUndo={undo} onRetry={retry} />}
+          {!loading && campaign.messages.length === 0 && error && (
+            <Button type="button" variant="outline" onClick={retry}>
+              Try again
+            </Button>
           )}
         </div>
       </div>
@@ -366,7 +456,7 @@ export function ChatView({ campaign, onUpdate }: Props) {
           </button>
         </div>
         <div className="mx-auto mt-2 max-w-3xl text-center text-[10px] uppercase tracking-[0.3em] text-muted-foreground">
-          Enter to act · Shift+Enter for a new line
+          Enter to act · Shift+Enter for a new line · (OOC: ...) to instruct the AI
         </div>
       </form>
     </div>
@@ -401,17 +491,44 @@ const MessageItem = memo(function MessageItem({
   role,
   content,
   pictures,
+  illustration,
+  onPaint,
 }: {
   id: string;
   role: string;
   content: string;
   pictures?: Picture[];
+  illustration?: Illustration;
+  onPaint: (id: string, content: string) => void;
 }) {
   return role === "assistant" ? (
     <article className="prose-chronicle">
       <ReactMarkdown>{splitSuggestions(content).story}</ReactMarkdown>
-      <div className="mt-3">
+      {illustration?.image && (
+        <img src={illustration.image} alt="Illustration of this scene" className="mt-4 block w-full rounded border border-gold/30" />
+      )}
+      {illustration?.second && (
+        <p className="mt-2 text-xs text-muted-foreground">
+          The first image model declined this scene, so a second one painted it. That costs about as much as four turns.
+        </p>
+      )}
+      {illustration?.error && (
+        <p role="alert" className="mt-2 text-sm text-destructive">
+          {illustration.error}
+        </p>
+      )}
+      <div className="mt-3 flex flex-wrap items-start gap-2">
         <ReadAloud id={id} text={content} />
+        <Button
+          type="button"
+          variant="outline"
+          disabled={illustration?.loading}
+          onClick={() => onPaint(id, content)}
+          title="Costs about as much as two turns"
+          className="border-gold/40 font-serif text-xs uppercase tracking-[0.2em] text-gold-soft"
+        >
+          {illustration?.loading ? "Painting the scene…" : illustration?.image ? "Paint again" : "Illustrate this scene"}
+        </Button>
       </div>
     </article>
   ) : (

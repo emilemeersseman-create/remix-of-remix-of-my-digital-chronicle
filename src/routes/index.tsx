@@ -2,8 +2,10 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { CampaignSetup } from "@/components/CampaignSetup";
 import { ChatView } from "@/components/ChatView";
-import { CampaignHeader } from "@/components/CampaignHeader";
+import { CampaignHeader, type Panel } from "@/components/CampaignHeader";
 import { LedgerPanel } from "@/components/LedgerPanel";
+import { AskPanel } from "@/components/AskPanel";
+import { SaveNotice } from "@/components/SaveNotice";
 import { storage } from "@/lib/storage";
 import type { Campaign } from "@/lib/types";
 
@@ -16,23 +18,44 @@ function Index() {
   const [all, setAll] = useState<Campaign[]>([]);
   const [creatingNew, setCreatingNew] = useState(false);
   const [hydrated, setHydrated] = useState(false);
-  const [ledgerOpen, setLedgerOpen] = useState(false);
+  const [panel, setPanel] = useState<Panel>(null);
+  /** Campaigns the Chronicler is writing for right now. */
+  const [busy, setBusy] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
-    const list = storage.list();
-    setAll(list);
-    const activeId = storage.activeId();
-    const active = activeId ? list.find((c) => c.id === activeId) : list[0];
-    if (active) {
-      storage.setActive(active.id);
-      setCampaign(active);
-    }
-    // Open by default only where it fits beside the story.
-    setLedgerOpen(window.matchMedia("(min-width: 1024px)").matches);
-    setHydrated(true);
+    let left = false;
+    void storage.load().then(() => {
+      if (left) return;
+      const list = storage.list();
+      setAll(list);
+      const activeId = storage.activeId();
+      const active = activeId ? list.find((c) => c.id === activeId) : list[0];
+      if (active) {
+        storage.setActive(active.id);
+        setCampaign(active);
+      }
+      // Open by default only where it fits beside the story.
+      if (window.matchMedia("(min-width: 1024px)").matches) setPanel("ledger");
+      setHydrated(true);
+    });
+    return () => {
+      left = true;
+    };
   }, []);
 
   const refresh = () => setAll(storage.list());
+
+  /** Show a changed campaign, unless the player has moved on to another one. */
+  const show = (c: Campaign) => {
+    setCampaign((now) => (now?.id === c.id ? c : now));
+    refresh();
+  };
+
+  /** A change the player makes beside the story. It starts from the newest saved version. */
+  const change = (id: string) => (edit: (c: Campaign) => Campaign) => {
+    const next = storage.update(id, edit);
+    if (next) show(next);
+  };
 
   if (!hydrated) return <div className="min-h-screen bg-background" />;
 
@@ -55,8 +78,8 @@ function Index() {
       <CampaignHeader
         campaign={campaign}
         allCampaigns={all}
-        ledgerOpen={ledgerOpen}
-        onToggleLedger={() => setLedgerOpen((o) => !o)}
+        panel={panel}
+        onPanel={setPanel}
         onUpdate={(c) => {
           setCampaign(c);
           refresh();
@@ -82,17 +105,25 @@ function Index() {
           }
         }}
       />
+      <SaveNotice />
       <div className="relative flex min-h-0 flex-1">
         <ChatView
+          key={campaign.id}
           campaign={campaign}
-          onUpdate={(c) => {
-            setCampaign(c);
-            refresh();
-          }}
+          onUpdate={show}
+          busy={!!busy[campaign.id]}
+          onBusy={(b) => setBusy((all) => ({ ...all, [campaign.id]: b }))}
         />
-        {ledgerOpen && (
-          <div className="absolute inset-y-0 right-0 z-10 w-full max-w-sm bg-background lg:static lg:w-80 lg:shrink-0">
-            <LedgerPanel campaign={campaign} />
+        {panel && (
+          <div
+            key={`${panel}-${campaign.id}`}
+            className="absolute inset-y-0 right-0 z-10 w-full max-w-sm bg-background lg:static lg:w-80 lg:shrink-0"
+          >
+            {panel === "ledger" ? (
+              <LedgerPanel campaign={campaign} locked={!!busy[campaign.id]} onChange={change(campaign.id)} />
+            ) : (
+              <AskPanel campaign={campaign} onChange={change(campaign.id)} />
+            )}
           </div>
         )}
       </div>

@@ -91,6 +91,39 @@ export interface WorldState {
   location: string;
 }
 
+/** The player's word from outside the story, which the AI must always follow. */
+export interface Ruling {
+  id: string;
+  text: string;
+  ts: number;
+  /** The message it was written in as "(OOC: ...)". Undoing that message takes the ruling back. */
+  messageId?: string;
+}
+
+/** A change the player made to the record, and how many messages there were at that moment. */
+export interface Correction {
+  text: string;
+  at: number;
+}
+
+/** A question asked outside the story. */
+export interface Aside {
+  id: string;
+  question: string;
+  answer: string;
+  /** What the AI offers to add to the story, in one or two sentences. */
+  note: string;
+  added?: boolean;
+}
+
+/** The record as it was before a batch of messages was folded in, so that batch can be undone. */
+export interface Checkpoint {
+  summary: string;
+  summarizedThrough: number;
+  charactersThrough?: number;
+  world: WorldState;
+}
+
 export interface Campaign {
   id: string;
   title: string;
@@ -109,6 +142,11 @@ export interface Campaign {
   /** Index in messages[] up to which character cards are filled in. Missing in campaigns from before cards. */
   charactersThrough?: number;
   world: WorldState;
+  rulings?: Ruling[];
+  corrections?: Correction[];
+  asides?: Aside[];
+  /** Oldest first. */
+  checkpoints?: Checkpoint[];
 }
 
 export const emptyWorld = (): WorldState => ({

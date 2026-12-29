@@ -1,14 +1,14 @@
 import type { Campaign } from "./types";
 import { emptyWorld } from "./types";
 import { readCharacters } from "./characters";
+import { createSaves } from "./saves";
 
 const KEY = "chronicle.campaigns.v1";
-const ACTIVE = "chronicle.activeId.v1";
 const BACKUP = "chronicle.campaigns.backup.v1";
 const ARCHIVE = "chronicle.campaigns.archive.v1";
 const DELETED = "chronicle.campaigns.deleted.v1";
 
-function normalize(c: Campaign): Campaign {
+export function normalize(c: Campaign): Campaign {
   const setup = {
     persona: c.setup?.persona ?? c.title ?? "Unknown chronicler",
     era: c.setup?.era ?? "Unknown era",
@@ -59,10 +59,6 @@ function readDeleted(): string[] {
   }
 }
 
-function writeDeleted(ids: string[]) {
-  localStorage.setItem(DELETED, JSON.stringify([...new Set(ids)]));
-}
-
 function mergeCampaigns(list: Campaign[]): Campaign[] {
   const byId = new Map<string, Campaign>();
   for (const campaign of list.map(normalize)) {
@@ -74,8 +70,8 @@ function mergeCampaigns(list: Campaign[]): Campaign[] {
   return [...byId.values()];
 }
 
-function read(): Campaign[] {
-  if (typeof window === "undefined") return [];
+/** Campaigns as they were saved before, in up to three copies. */
+function readOld(): Campaign[] {
   const deleted = new Set(readDeleted());
   const campaigns: Campaign[] = [];
   const errors: unknown[] = [];
@@ -90,52 +86,25 @@ function read(): Campaign[] {
   return mergeCampaigns(campaigns).filter((c) => !deleted.has(c.id));
 }
 
-function write(list: Campaign[]) {
-  const normalized = mergeCampaigns(list);
-  const serialized = JSON.stringify(normalized);
-  try {
-    localStorage.setItem(KEY, serialized);
-    localStorage.setItem(BACKUP, serialized);
-    if (normalized.length > 0) {
-      const archive = mergeCampaigns([...parse(localStorage.getItem(ARCHIVE)), ...normalized]);
-      localStorage.setItem(ARCHIVE, JSON.stringify(archive));
-    }
-  } catch (error) {
-    console.error("Could not save campaign storage.", error);
-  }
+const saves = createSaves(
+  {
+    read: readOld,
+    write: (list) => localStorage.setItem(KEY, JSON.stringify(list)),
+    spareKeys: [BACKUP, ARCHIVE],
+  },
+  normalize,
+  campaignFile,
+);
+
+/** A campaign as a file. Earlier records are only for undo, so the file goes without them. */
+export function campaignFile(c: Campaign): string {
+  return JSON.stringify({ ...c, checkpoints: undefined }, null, 2);
 }
 
 export const storage = {
-  list(): Campaign[] {
-    return read().sort((a, b) => b.updatedAt - a.updatedAt);
-  },
-  get(id: string): Campaign | undefined {
-    return read().find((c) => c.id === id);
-  },
-  save(c: Campaign) {
-    writeDeleted(readDeleted().filter((id) => id !== c.id));
-    const list = read();
-    const i = list.findIndex((x) => x.id === c.id);
-    c.updatedAt = Date.now();
-    if (i >= 0) list[i] = c;
-    else list.push(c);
-    write(list);
-  },
-  remove(id: string) {
-    writeDeleted([...readDeleted(), id]);
-    write(read().filter((c) => c.id !== id));
-    if (this.activeId() === id) this.setActive(null);
-  },
-  activeId(): string | null {
-    if (typeof window === "undefined") return null;
-    return localStorage.getItem(ACTIVE);
-  },
-  setActive(id: string | null) {
-    if (id) localStorage.setItem(ACTIVE, id);
-    else localStorage.removeItem(ACTIVE);
-  },
+  ...saves,
   create(setup: Campaign["setup"], title: string): Campaign {
-    const c: Campaign = {
+    const c = saves.save({
       id: crypto.randomUUID(),
       title,
       setup,
@@ -145,9 +114,8 @@ export const storage = {
       summary: "",
       summarizedThrough: -1,
       world: emptyWorld(),
-    };
-    this.save(c);
-    this.setActive(c.id);
+    });
+    saves.setActive(c.id);
     return c;
   },
 };

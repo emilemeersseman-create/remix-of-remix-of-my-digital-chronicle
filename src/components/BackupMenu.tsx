@@ -1,0 +1,53 @@
+import { useState } from "react";
+import { backup, useBackup } from "@/lib/backup";
+
+const ITEM =
+  "block w-full rounded px-2 py-2 text-left text-sm text-foreground transition-colors hover:bg-secondary";
+const STATUS = { on: "On", paused: "Paused", off: "Off", unsupported: "Off" };
+
+/** Automatic backups to a folder on this computer. */
+export function BackupMenu() {
+  const [open, setOpen] = useState(false);
+  const { status, folder, savedAt } = useBackup();
+  return (
+    <div className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        title="Automatic backups to a folder on this computer"
+        className="rounded border border-border px-3 py-1.5 text-xs uppercase tracking-[0.2em] text-muted-foreground hover:border-gold hover:text-gold"
+      >
+        Backup: <span className="text-gold">{STATUS[status]}</span>
+      </button>
+      {open && (
+        <div className="absolute left-0 top-full z-20 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded border border-border bg-popover p-2 shadow-gold">
+          <p className="px-2 py-1 text-xs leading-snug text-muted-foreground">
+            {status === "unsupported"
+              ? "Automatic backups need Microsoft Edge or Chrome on a computer. Until then, save chronicles to a file yourself."
+              : folder
+                ? `Every chronicle is saved to your folder "${folder}" after each turn. The last seven days with changes are kept.`
+                : "Choose a folder on this computer, and every chronicle is saved there after each turn."}
+            {savedAt &&
+              ` Last backup: ${new Date(savedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}.`}
+          </p>
+          {status === "paused" && (
+            <button type="button" className={ITEM} onClick={() => void backup.resume()}>
+              Resume backups
+            </button>
+          )}
+          {status !== "unsupported" && (
+            <button type="button" className={ITEM} onClick={() => void backup.choose()}>
+              {folder ? "Choose another folder…" : "Choose a folder…"}
+            </button>
+          )}
+          {folder && (
+            <button type="button" className={ITEM} onClick={() => void backup.stop()}>
+              Stop backing up
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

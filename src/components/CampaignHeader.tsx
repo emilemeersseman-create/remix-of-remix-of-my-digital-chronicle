@@ -1,8 +1,9 @@
 import { useRef, useState } from "react";
 import type { Campaign, Pace } from "@/lib/types";
 import { PACE_OPTIONS } from "@/lib/types";
+import { BackupMenu } from "@/components/BackupMenu";
 import { NarratorMenu } from "@/components/NarratorMenu";
-import { storage } from "@/lib/storage";
+import { campaignFile, normalize, storage } from "@/lib/storage";
 
 interface Props {
   campaign: Campaign;
@@ -11,9 +12,12 @@ interface Props {
   onNew: () => void;
   onDelete: () => void;
   onUpdate: (c: Campaign) => void;
-  ledgerOpen: boolean;
-  onToggleLedger: () => void;
+  panel: Panel;
+  onPanel: (panel: Panel) => void;
 }
+
+/** What is open beside the story. */
+export type Panel = "ledger" | "ask" | null;
 
 function downloadBlob(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
@@ -31,7 +35,7 @@ function safeFilename(title: string) {
   return `chronicle-${base || "campaign"}.json`;
 }
 
-export function CampaignHeader({ campaign, allCampaigns, onSwitch, onNew, onDelete, onUpdate, ledgerOpen, onToggleLedger }: Props) {
+export function CampaignHeader({ campaign, allCampaigns, onSwitch, onNew, onDelete, onUpdate, panel, onPanel }: Props) {
   const [open, setOpen] = useState(false);
   const [paceOpen, setPaceOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -39,7 +43,7 @@ export function CampaignHeader({ campaign, allCampaigns, onSwitch, onNew, onDele
   const currentPace = PACE_OPTIONS.find((p) => p.id === campaign.setup.pace) ?? PACE_OPTIONS[1];
 
   const exportCampaign = () => {
-    const blob = new Blob([JSON.stringify(campaign, null, 2)], {
+    const blob = new Blob([campaignFile(campaign)], {
       type: "application/json;charset=utf-8",
     });
     downloadBlob(blob, safeFilename(campaign.title));
@@ -62,25 +66,27 @@ export function CampaignHeader({ campaign, allCampaigns, onSwitch, onNew, onDele
         summarizedThrough: typeof parsed.summarizedThrough === "number" ? parsed.summarizedThrough : -1,
         charactersThrough: typeof parsed.charactersThrough === "number" ? parsed.charactersThrough : undefined,
         world: (parsed.world ?? {}) as Campaign["world"],
+        rulings: Array.isArray(parsed.rulings) ? parsed.rulings : undefined,
+        corrections: Array.isArray(parsed.corrections) ? parsed.corrections : undefined,
+        asides: Array.isArray(parsed.asides) ? parsed.asides : undefined,
       };
       if (allCampaigns.some((c) => c.id === imported.id)) imported.id = crypto.randomUUID();
-      storage.save(imported);
-      storage.setActive(imported.id);
-      onUpdate(storage.get(imported.id) ?? imported);
+      const saved = storage.save(normalize(imported));
+      storage.setActive(saved.id);
+      onUpdate(saved);
     } catch {
       alert("That file could not be loaded. Please pick a campaign file exported from Chronicle.");
     }
   };
 
   const setPace = (pace: Pace) => {
-    const next: Campaign = { ...campaign, setup: { ...campaign.setup, pace } };
-    storage.save(next);
-    onUpdate(next);
+    const next = storage.update(campaign.id, (c) => ({ ...c, setup: { ...c.setup, pace } }));
+    if (next) onUpdate(next);
     setPaceOpen(false);
   };
 
   return (
-    <header className="relative z-30 flex items-center justify-between border-b border-border bg-background/80 px-6 py-3 backdrop-blur">
+    <header className="relative z-30 flex flex-wrap items-center justify-between gap-3 border-b border-border bg-background/80 px-6 py-3 backdrop-blur">
       <div className="flex items-center gap-4">
         <div className="font-serif text-xs uppercase tracking-[0.4em] text-gold">Chronicle</div>
         <div className="h-4 w-px bg-border" />
@@ -91,17 +97,20 @@ export function CampaignHeader({ campaign, allCampaigns, onSwitch, onNew, onDele
           </div>
         </div>
       </div>
-      <div className="relative flex items-center gap-2">
-        <button
-          onClick={onToggleLedger}
-          aria-pressed={ledgerOpen}
-          title="Show or hide your finances, relationships and family line"
-          className={`rounded border px-3 py-1.5 text-xs uppercase tracking-[0.2em] hover:border-gold hover:text-gold ${
-            ledgerOpen ? "border-gold text-gold" : "border-border text-muted-foreground"
-          }`}
-        >
-          Ledger
-        </button>
+      <div className="relative flex flex-wrap items-center gap-2">
+        {(["ledger", "ask"] as const).map((p) => (
+          <button
+            key={p}
+            onClick={() => onPanel(panel === p ? null : p)}
+            aria-pressed={panel === p}
+            title={p === "ledger" ? "See and correct what the AI remembers" : "Ask a question outside the story"}
+            className={`rounded border px-3 py-1.5 text-xs uppercase tracking-[0.2em] hover:border-gold hover:text-gold ${
+              panel === p ? "border-gold text-gold" : "border-border text-muted-foreground"
+            }`}
+          >
+            {p === "ledger" ? "Ledger" : "Ask"}
+          </button>
+        ))}
         <div className="relative">
           <button
             onClick={() => setPaceOpen((o) => !o)}
@@ -130,6 +139,7 @@ export function CampaignHeader({ campaign, allCampaigns, onSwitch, onNew, onDele
           )}
         </div>
         <NarratorMenu />
+        <BackupMenu />
         <button
           onClick={() => setOpen((o) => !o)}
           className="rounded border border-border px-3 py-1.5 text-xs uppercase tracking-[0.2em] text-muted-foreground hover:border-gold hover:text-gold"

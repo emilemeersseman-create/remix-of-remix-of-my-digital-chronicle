@@ -1,6 +1,9 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { describeCharacters, mergePeople, namedIn, readUpdates, sceneCharacters } from "./characters";
+import { forget } from "./edits";
+import { playerWord, splitAnswer, withOocReminder } from "./ooc";
+import { paint } from "./painter";
 import { PACE_GUIDANCE } from "./types";
 
 const ledgerEntrySchema = z.object({
@@ -63,6 +66,12 @@ const setupSchema = z.object({
 
 const imageSchema = z.string().startsWith("data:image/").max(3_000_000);
 
+/** What the player decided outside the story. */
+const playerWordSchema = {
+  rulings: z.array(z.string()).default([]),
+  corrections: z.array(z.string()).default([]),
+};
+
 const turnInputSchema = z.object({
   setup: setupSchema,
   summary: z.string(),
@@ -73,6 +82,7 @@ const turnInputSchema = z.object({
   images: z.array(imageSchema).max(6).default([]),
   /** What earlier pictures showed. */
   pictureNotes: z.array(z.string()).default([]),
+  ...playerWordSchema,
 });
 
 const summarizeInputSchema = z.object({
@@ -80,6 +90,7 @@ const summarizeInputSchema = z.object({
   previousSummary: z.string(),
   world: worldSchema,
   messagesToCompress: z.array(messageSchema),
+  ...playerWordSchema,
 });
 
 const GATEWAY_URL = "https://ai.gateway.lovable.dev/v1/chat/completions";
@@ -96,6 +107,7 @@ function systemPrompt(
   pictureNotes: string[],
   recent: { content: string }[],
   action: string,
+  word: string,
 ) {
   const gens = world.generations.length
     ? world.generations
@@ -163,6 +175,8 @@ ${pictureNotes.map((n) => `- ${n}`).join("\n") || "(none)"}
 CAMPAIGN-SO-FAR SUMMARY:
 ${summary || "(this is the very beginning of the campaign)"}
 
+${word}
+
 FORMAT YOUR REPLY USING MARKDOWN:
 1. Narrative prose (2–5 paragraphs). Use **bold** for proper names, *italics* for inner thoughts or foreign phrases.
 2. A horizontal rule (---).
@@ -189,16 +203,16 @@ export const playTurn = createServerFn({ method: "POST" })
     if (!key) throw new Error("LOVABLE_API_KEY not configured");
 
     const messages = [
-      { role: "system", content: systemPrompt(data.setup, data.summary, data.world, data.pictureNotes, data.recentMessages, data.userMessage) },
+      { role: "system", content: systemPrompt(data.setup, data.summary, data.world, data.pictureNotes, data.recentMessages, data.userMessage, playerWord(data.rulings, data.corrections)) },
       ...data.recentMessages,
       {
         role: "user",
         content: data.images.length
           ? [
-              { type: "text", text: data.userMessage },
+              { type: "text", text: withOocReminder(data.userMessage) },
               ...data.images.map((url) => ({ type: "image_url", image_url: { url } })),
             ]
-          : data.userMessage,
+          : withOocReminder(data.userMessage),
       },
     ];
 
@@ -321,6 +335,12 @@ const worldUpdateTool = {
             required: ["name", "relation", "bornYear", "notes"],
           },
           description: "Lineage of characters the player has inhabited. ONLY entries that are new or changed, such as an heir taking over or a death; use the same name as before.",
+        },
+        forget: {
+          type: "array",
+          items: { type: "string" },
+          description:
+            "Only when a ruling of the player removes something from the story: the exact card names, exact relationship labels and exact key facts to delete. Usually empty.",
         },
         newSummary: {
           type: "string",
@@ -472,6 +492,8 @@ ABSOLUTE RULES:
 - Add a generation whenever a character the player inhabits dies or the lineage continues to an heir. Set diedYear when applicable.
 - Financial values: update precisely based on transactions narrated. Compute new net worth as (previous net worth + total income this period − total expenses/losses). Show your work mentally; record the result.
 - The new summary must preserve every meaningful event, name, deal, oath, debt, and unresolved thread from BOTH the previous summary and the new transcript.
+- "(OOC: ...)" in a player message is an instruction from outside the story, never an event. Do not record it as something that happened; make the record match it.
+- The player's rulings and corrections outrank the transcript, the current state and the previous summary. Where they differ, record the player's version, and leave out of the new summary what a ruling removed from the story.
 - Never invent facts not present in the inputs.`;
 
     const user = `CURRENT WORLD STATE:
@@ -482,6 +504,12 @@ ${describeCharacters(data.world.characters, namedIn(data.world.characters, trans
 
 PREVIOUS SUMMARY:
 ${data.previousSummary || "(none yet)"}
+
+PLAYER'S RULINGS, oldest first:
+${data.rulings.map((r) => `- ${r}`).join("\n") || "(none)"}
+
+PLAYER'S CORRECTIONS TO THE RECORD (already in the current world state; the transcript may still show the wrong version):
+${data.corrections.map((c) => `- ${c}`).join("\n") || "(none)"}
 
 NEW TRANSCRIPT TO FOLD IN:
 ${transcript}`;
@@ -520,21 +548,106 @@ ${transcript}`;
       else generations.push(g.data);
     }
 
+    const updated = {
+      netWorth: world.netWorth ?? data.world.netWorth,
+      currency: world.currency ?? data.world.currency,
+      incomeStreams: world.incomeStreams ?? data.world.incomeStreams,
+      expenses: world.expenses ?? data.world.expenses,
+      assets: world.assets ?? data.world.assets,
+      liabilities: world.liabilities ?? data.world.liabilities,
+      ...people,
+      keyFacts: appendNew(data.world.keyFacts, world.newKeyFacts),
+      chronicle: appendNew(data.world.chronicle, world.newChronicleEntries),
+      generations,
+      currentDate: world.currentDate ?? data.world.currentDate,
+      location: world.location ?? data.world.location,
+    };
     return {
-      world: {
-        netWorth: world.netWorth ?? data.world.netWorth,
-        currency: world.currency ?? data.world.currency,
-        incomeStreams: world.incomeStreams ?? data.world.incomeStreams,
-        expenses: world.expenses ?? data.world.expenses,
-        assets: world.assets ?? data.world.assets,
-        liabilities: world.liabilities ?? data.world.liabilities,
-        ...people,
-        keyFacts: appendNew(data.world.keyFacts, world.newKeyFacts),
-        chronicle: appendNew(data.world.chronicle, world.newChronicleEntries),
-        generations,
-        currentDate: world.currentDate ?? data.world.currentDate,
-        location: world.location ?? data.world.location,
-      },
+      // Without a ruling, nothing on record can be removed by the AI.
+      world: data.rulings.length ? forget(updated, args.forget) : updated,
       summary: typeof newSummary === "string" && newSummary ? newSummary : data.previousSummary,
     };
+  });
+
+const askInputSchema = z.object({
+  setup: setupSchema,
+  summary: z.string(),
+  world: worldSchema,
+  recentMessages: z.array(messageSchema),
+  /** Earlier questions and answers, so a follow-up question makes sense. */
+  earlier: z.array(z.object({ question: z.string(), answer: z.string() })),
+  question: z.string(),
+  ...playerWordSchema,
+});
+
+/** Answer a question outside the story. Nothing in the campaign changes. */
+export const askOutside = createServerFn({ method: "POST" })
+  .inputValidator((d: unknown) => askInputSchema.parse(d))
+  .handler(async ({ data }) => {
+    const key = process.env.LOVABLE_API_KEY;
+    if (!key) throw new Error("LOVABLE_API_KEY not configured");
+
+    const { world } = data;
+    const scene = data.recentMessages.map((m) => m.content).join("\n");
+    const sys = `You advise the player of a long roleplay campaign. The player asks you something OUTSIDE the story: no time passes and no character hears it. You are a well-read expert on the campaign's time and place, and you know its record.
+
+Player character: ${data.setup.persona}
+Era: ${data.setup.era}. Setting: ${data.setup.setting}
+Now: ${world.currentDate || "unknown date"}, ${world.location || "unknown place"}. Currency on record: ${world.currency || "none"}. Net worth on record: ${world.netWorth}.
+
+RULES:
+- Answer the question itself, directly and factually, in at most 150 words. Do not continue the story and do not speak as a character.
+- Keep real history apart from what this campaign made up. Say so when you are not sure of a fact.
+- If the campaign's record is wrong about the matter, say what is wrong and what it should be.
+- Do not give away secrets that the player character does not know, unless the player asks for them.
+- After the answer, on a new last line, write "STORY NOTE:" and one or two sentences that tell the storyteller what is true from now on, so the player can add it to the story. Write it as a plain instruction or fact that makes sense on its own. If there is nothing to add, write "STORY NOTE: none".
+
+PLAYER'S RULINGS SO FAR:
+${data.rulings.map((r) => `- ${r}`).join("\n") || "(none)"}
+
+KEY FACTS:
+${world.keyFacts.map((f) => `- ${f}`).join("\n") || "(none)"}
+
+CHARACTERS:
+${sceneCharacters(world.characters, data.recentMessages, data.question)}
+
+STORY SO FAR:
+${data.summary || "(just begun)"}
+
+LATEST SCENE:
+${scene || "(none)"}`;
+
+    const res = await fetch(GATEWAY_URL, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: MODEL,
+        messages: [
+          { role: "system", content: sys },
+          ...data.earlier.flatMap((e) => [
+            { role: "user", content: e.question },
+            { role: "assistant", content: e.answer },
+          ]),
+          { role: "user", content: data.question },
+        ],
+      }),
+    });
+
+    if (res.status === 429) throw new Error("RATE_LIMIT");
+    if (res.status === 402) throw new Error("PAYMENT_REQUIRED");
+    if (!res.ok) throw new Error(`AI gateway error: ${res.status}`);
+
+    const json = await res.json();
+    const reply = splitAnswer(String(json.choices?.[0]?.message?.content ?? ""));
+    if (!reply.answer) throw new Error("No answer came back. Please ask again.");
+    return reply;
+  });
+
+/** Paint a scene. Costs credits, so it only ever runs when the player asks for it. */
+export const paintScene = createServerFn({ method: "POST" })
+  .inputValidator((d: unknown) => z.object({ scene: z.string().min(1) }).parse(d))
+  .handler(async ({ data }) => {
+    const key = process.env.LOVABLE_API_KEY;
+    if (!key) throw new Error("LOVABLE_API_KEY not configured");
+    return paint(data.scene, key);
   });
