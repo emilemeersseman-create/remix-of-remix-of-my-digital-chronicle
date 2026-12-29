@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   femaleVoices,
+  languageOf,
   selectFemaleVoice,
   speechChunks,
   spokenText,
@@ -41,6 +42,32 @@ describe("female narration", () => {
   });
   it("labels voices by first name and region", () => {
     assert.equal(voiceLabel(aria), "Aria (United States)");
+  });
+});
+
+describe("Dutch narration", () => {
+  const online = (name: string, region: string, lang: string) => ({
+    name: `Microsoft ${name} Online (Natural) - Dutch (${region})`,
+    lang,
+  });
+  const dena = online("Dena", "Belgium", "nl-BE");
+  const arnaud = online("Arnaud", "Belgium", "nl-BE");
+  const colette = online("Colette", "Netherlands", "nl-NL");
+  const fenna = online("Fenna", "Netherlands", "nl-NL");
+  const maarten = online("Maarten", "Netherlands", "nl-NL");
+  const all = [arnaud, maarten, fenna, colette, ava, dena];
+
+  it("offers the female voices only, apart from the English ones", () => {
+    assert.deepEqual(femaleVoices(all, "nl"), [dena, colette, fenna]);
+    assert.deepEqual(femaleVoices(all), [ava]);
+    assert.equal(selectFemaleVoice([arnaud, maarten, ava], null, "nl"), undefined);
+    assert.equal(selectFemaleVoice(all, fenna.name, "nl"), fenna);
+    assert.equal(voiceLabel(dena), "Dena (Belgium)");
+  });
+  it("hears which language a text is in", () => {
+    assert.equal(languageOf("Het regent op de Korenmarkt. 'Je bent laat,' zegt een vrouw."), "nl");
+    assert.equal(languageOf("Jan de Vries van der Berg pours the wine and looks at you."), "en");
+    assert.equal(languageOf("Hm."), "en");
   });
 });
 

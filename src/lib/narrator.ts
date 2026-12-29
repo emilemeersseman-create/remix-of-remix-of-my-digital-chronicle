@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { selectFemaleVoice, speechChunks, spokenText, stripLedger } from "@/lib/speech";
+import { languageOf, selectFemaleVoice, speechChunks, spokenText, stripLedger } from "@/lib/speech";
 
 // One shared narrator for the whole app, using the browser's own voices.
 // It never calls an AI service, so reading aloud costs no credits.
@@ -8,7 +8,9 @@ const SETTINGS_KEY = "chronicle.narrator.v1";
 
 export interface NarratorSettings {
   auto: boolean;
+  /** The chosen voice for English, and the one for Dutch. */
   voice: string | null;
+  voiceNl: string | null;
   rate: number;
 }
 
@@ -18,7 +20,7 @@ interface NarratorState extends NarratorSettings {
   voices: SpeechSynthesisVoice[];
 }
 
-const DEFAULTS: NarratorSettings = { auto: true, voice: null, rate: 0.95 };
+const DEFAULTS: NarratorSettings = { auto: true, voice: null, voiceNl: null, rate: 0.95 };
 const SERVER_STATE: NarratorState = { ...DEFAULTS, speakingId: null, error: null, voices: [] };
 
 const supported = () => typeof window !== "undefined" && "speechSynthesis" in window;
@@ -29,6 +31,7 @@ function loadSettings(): NarratorSettings {
     return {
       auto: typeof saved.auto === "boolean" ? saved.auto : DEFAULTS.auto,
       voice: typeof saved.voice === "string" ? saved.voice : DEFAULTS.voice,
+      voiceNl: typeof saved.voiceNl === "string" ? saved.voiceNl : DEFAULTS.voiceNl,
       rate: typeof saved.rate === "number" ? saved.rate : DEFAULTS.rate,
     };
   } catch {
@@ -96,14 +99,18 @@ export const narrator = {
       narrator.stop();
       set({ error: { id, text } });
     };
-    const voice = selectFemaleVoice(voices, state.voice);
+    const text = spokenText(stripLedger(markdown));
+    const english = selectFemaleVoice(voices, state.voice);
+    // Without a Dutch voice, an English one still reads the text, though with an accent.
+    const voice =
+      languageOf(text) === "nl" ? (selectFemaleVoice(voices, state.voiceNl, "nl") ?? english) : english;
     if (!voice) {
       fail(
-        "No English female voice is available. Open the app in Microsoft Edge on your computer.",
+        "No suitable female voice is available. Open the app in Microsoft Edge on your computer.",
       );
       return;
     }
-    queue = speechChunks(spokenText(stripLedger(markdown))).map((chunk) => {
+    queue = speechChunks(text).map((chunk) => {
       const utterance = new SpeechSynthesisUtterance(chunk);
       utterance.voice = voice;
       utterance.lang = voice.lang;
@@ -140,8 +147,8 @@ export const narrator = {
   configure(patch: Partial<NarratorSettings>) {
     set(patch);
     try {
-      const { auto, voice, rate } = state;
-      localStorage.setItem(SETTINGS_KEY, JSON.stringify({ auto, voice, rate }));
+      const { auto, voice, voiceNl, rate } = state;
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify({ auto, voice, voiceNl, rate }));
     } catch {
       /* The choice still applies until the page is closed. */
     }

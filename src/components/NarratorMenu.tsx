@@ -2,8 +2,22 @@ import { useState } from "react";
 import { narrator, useNarrator } from "@/lib/narrator";
 import { femaleVoices, isNatural, selectFemaleVoice, voiceLabel } from "@/lib/speech";
 
-const SAMPLE =
-  "Come closer. The night is young, and the city has so many secrets... Shall we begin?";
+const LANGUAGES = [
+  {
+    language: "en",
+    setting: "voice",
+    label: "English stories",
+    sample:
+      "Come closer. The night is young, and the city has so many secrets... Shall we begin?",
+  },
+  {
+    language: "nl",
+    setting: "voiceNl",
+    label: "Dutch stories",
+    sample:
+      "Kom dichterbij. De nacht is nog jong, en de stad zit vol geheimen... Zullen we beginnen?",
+  },
+] as const;
 const SPEEDS = [
   { label: "Slow", rate: 0.85 },
   { label: "Relaxed", rate: 0.95 },
@@ -14,12 +28,12 @@ export function NarratorMenu() {
   const [open, setOpen] = useState(false);
   const auto = useNarrator((s) => s.auto);
   const rate = useNarrator((s) => s.rate);
-  const preferred = useNarrator((s) => s.voice);
+  const voice = useNarrator((s) => s.voice);
+  const voiceNl = useNarrator((s) => s.voiceNl);
+  const chosen = { voice, voiceNl };
   const all = useNarrator((s) => s.voices);
   const error = useNarrator((s) => (s.error?.id === "sample" ? s.error.text : null));
-  const voices = femaleVoices(all);
-  const active = selectFemaleVoice(all, preferred);
-  const sample = () => void narrator.play("sample", SAMPLE);
+  const sample = (text: string = LANGUAGES[0].sample) => void narrator.play("sample", text);
 
   return (
     <div className="relative">
@@ -66,24 +80,36 @@ export function NarratorMenu() {
           </div>
 
           <div className="mt-3 max-h-[40vh] overflow-y-auto" role="group" aria-label="Voice">
-            {voices.map((v) => (
-              <button
-                key={v.name}
-                type="button"
-                aria-pressed={v === active}
-                onClick={() => {
-                  narrator.configure({ voice: v.name });
-                  sample();
-                }}
-                className={`block w-full rounded px-2 py-1.5 text-left text-sm hover:bg-secondary ${
-                  v === active ? "bg-secondary/60 text-gold" : "text-foreground"
-                }`}
-              >
-                {voiceLabel(v)}
-              </button>
-            ))}
+            {LANGUAGES.map(({ language, setting, label, sample: text }) => {
+              const voices = femaleVoices(all, language);
+              const active = selectFemaleVoice(all, chosen[setting], language);
+              return (
+                <div key={language} role="group" aria-label={label} className="mb-3 last:mb-0">
+                  <p className="mb-1 px-2 text-xs text-muted-foreground">{label}</p>
+                  {voices.map((v) => (
+                    <button
+                      key={v.name}
+                      type="button"
+                      aria-pressed={v === active}
+                      onClick={() => {
+                        narrator.configure({ [setting]: v.name });
+                        sample(text);
+                      }}
+                      className={`block w-full rounded px-2 py-1.5 text-left text-sm hover:bg-secondary ${
+                        v === active ? "bg-secondary/60 text-gold" : "text-foreground"
+                      }`}
+                    >
+                      {voiceLabel(v)}
+                    </button>
+                  ))}
+                  {voices.length === 0 && (
+                    <p className="px-2 text-xs text-muted-foreground">No voice found in this browser.</p>
+                  )}
+                </div>
+              );
+            })}
           </div>
-          {!voices.some(isNatural) && (
+          {!femaleVoices(all).some(isNatural) && (
             <p className="mt-2 text-xs text-muted-foreground">
               This browser has no natural voices. Open the app in Microsoft Edge on your computer to
               get them.

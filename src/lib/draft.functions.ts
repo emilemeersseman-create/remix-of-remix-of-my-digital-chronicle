@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { GATEWAY_URL, STORY_MODEL, logUsage, withLowEffort } from "./gateway";
+import { namingNote } from "./names";
 import { readDraft } from "./new-campaign";
 import { GAME } from "./ready-made";
 
@@ -107,7 +108,7 @@ ${data.rules.map((r) => `- ${r}`).join("\n") || "(none)"}`;
           messages: [
             {
               role: "system",
-              content: `You prepare new campaigns for ${GAME}. Turn the player's idea into a filled in form by calling fill_in_form once. Keep everything the idea says, and make the rest specific and unexpected: real places, plausible prices for the time, names that fit the place, people with motives that will clash. Avoid clichés. Leave room to rise: the player starts small unless the idea says otherwise. Write in the language of the idea.`,
+              content: `You prepare new campaigns for ${GAME}. Turn the player's idea into a filled in form by calling fill_in_form once. Keep everything the idea says, and make the rest specific and unexpected: real places, plausible prices for the time, names that fit the place, people with motives that will clash. Avoid clichés. Leave room to rise: the player starts small unless the idea says otherwise. Write in the language of the idea.\n\n${namingNote()}`,
             },
             {
               role: "user",

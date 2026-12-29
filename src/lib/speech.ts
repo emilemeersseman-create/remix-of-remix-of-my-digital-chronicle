@@ -3,8 +3,11 @@ export interface VoiceLike {
   lang: string;
 }
 
+/** Languages the narrator can read. */
+export type Language = "en" | "nl";
+
 // Edge's online "Natural" voices, warmest and most expressive first.
-const NATURAL_ORDER = [
+const ENGLISH_ORDER = [
   "Ava",
   "Emma",
   "Aria",
@@ -19,8 +22,13 @@ const NATURAL_ORDER = [
   "Molly",
   "Neerja",
 ];
+const NATURAL_ORDER: Record<Language, string[]> = {
+  en: ENGLISH_ORDER,
+  // Dena is Flemish, the other two are from the Netherlands.
+  nl: ["Dena", "Colette", "Fenna"],
+};
 // Older device voices, used only when no natural voice exists.
-const DEVICE_VOICE =
+const ENGLISH_DEVICE =
   /\bfemale\b|\b(samantha|karen|victoria|zira|susan|hazel|moira|tessa|fiona|ava|allison|joanna|salli|serena|aria|jenny|sonia|libby|emma)\b/i;
 
 /** "Microsoft AvaMultilingual Online (Natural) - English (United States)" -> "Ava" */
@@ -29,29 +37,34 @@ function naturalName(voice: VoiceLike): string | undefined {
   return /^Microsoft ([A-Z][a-z]+)/.exec(voice.name)?.[1];
 }
 
-function rank(voice: VoiceLike): number {
+const DEVICE_VOICE: Record<Language, RegExp> = { en: ENGLISH_DEVICE, nl: /\bfemale\b|\b(ellen|claire)\b/i };
+
+function rank(voice: VoiceLike, language: Language): number {
   // Edge has shipped versions that list voices with missing names or languages.
-  if (!voice.name || !voice.lang?.toLowerCase().startsWith("en")) return -1;
+  if (!voice.name || !voice.lang?.toLowerCase().startsWith(language)) return -1;
   const natural = naturalName(voice);
-  if (natural) return NATURAL_ORDER.indexOf(natural);
-  return DEVICE_VOICE.test(voice.name) ? NATURAL_ORDER.length : -1;
+  if (natural) return NATURAL_ORDER[language].indexOf(natural);
+  return DEVICE_VOICE[language].test(voice.name) ? NATURAL_ORDER[language].length : -1;
 }
 
 export function isNatural(voice: VoiceLike): boolean {
   return naturalName(voice) !== undefined;
 }
 
-/** English female voices, best sounding first. Never includes male voices. */
-export function femaleVoices<T extends VoiceLike>(voices: T[]): T[] {
-  return voices.filter((v) => rank(v) >= 0).sort((a, b) => rank(a) - rank(b));
+/** Female voices of a language, best sounding first. Never includes male voices. */
+export function femaleVoices<T extends VoiceLike>(voices: T[], language: Language = "en"): T[] {
+  return voices
+    .filter((v) => rank(v, language) >= 0)
+    .sort((a, b) => rank(a, language) - rank(b, language));
 }
 
 /** The voice the player chose if this device has it, otherwise the best one. */
 export function selectFemaleVoice<T extends VoiceLike>(
   voices: T[],
   preferred?: string | null,
+  language: Language = "en",
 ): T | undefined {
-  const ranked = femaleVoices(voices);
+  const ranked = femaleVoices(voices, language);
   return ranked.find((v) => v.name === preferred) ?? ranked[0];
 }
 
@@ -59,7 +72,7 @@ export function selectFemaleVoice<T extends VoiceLike>(
 export function voiceLabel(voice: VoiceLike): string {
   const natural = naturalName(voice);
   if (!natural) return voice.name;
-  const region = / - English \((.+)\)/.exec(voice.name)?.[1];
+  const region = / - [^(]+ \((.+)\)$/.exec(voice.name)?.[1];
   const variant = /Multilingual/.test(voice.name) ? " 2" : "";
   return `${natural}${variant}${region ? ` (${region})` : ""}`;
 }
@@ -75,6 +88,17 @@ export function stripLedger(content: string): string {
     })
     .filter(Boolean)
     .join("\n\n");
+}
+
+const COMMON_WORDS: Record<Language, RegExp> = {
+  en: /\b(the|and|of|to|you|your|with|that|for|but|his|her|was|not|from|at)\b/gi,
+  nl: /\b(de|het|een|en|van|je|jij|jouw|met|dat|niet|zijn|haar|maar|naar|voor|op|zit|ik)\b/gi,
+};
+
+/** The language a text is written in, told by its most common words. English when in doubt. */
+export function languageOf(text: string): Language {
+  const count = (language: Language) => text.match(COMMON_WORDS[language])?.length ?? 0;
+  return count("nl") > count("en") ? "nl" : "en";
 }
 
 export function spokenText(markdown: string): string {
