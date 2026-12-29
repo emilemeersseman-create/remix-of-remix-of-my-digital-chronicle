@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { LoadBackup } from "@/components/LoadBackup";
 import { backup, useBackup } from "@/lib/backup";
 
 const ITEM =
@@ -6,7 +7,7 @@ const ITEM =
 const STATUS = { on: "On", paused: "Paused", off: "Off", framed: "Off", unsupported: "Off" };
 
 /** Automatic backups to a folder on this computer. */
-export function BackupMenu() {
+export function BackupMenu({ onLoaded }: { onLoaded: () => void }) {
   const [open, setOpen] = useState(false);
   const { status, folder, savedAt, help } = useBackup();
   return (
@@ -28,8 +29,8 @@ export function BackupMenu() {
               : status === "framed"
                 ? "Folders can't be chosen inside the Lovable preview. Open the app in its own tab and turn on backups there. Chronicles from this preview may not be in that tab: save them to a file here and load the file there."
                 : folder
-                  ? `Every chronicle is saved to your folder "${folder}" after each turn. The last seven days with changes are kept.`
-                  : "Choose a folder on this computer, and every chronicle is saved there after each turn."}
+                  ? `Every chronicle is saved to your folder "${folder}" after each turn. Your house rules and starting points are saved there too. The last seven days with changes are kept.`
+                  : "Choose a folder on this computer, and every chronicle is saved there after each turn, along with your house rules and starting points."}
             {savedAt &&
               ` Last backup: ${new Date(savedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}.`}
           </p>
@@ -45,6 +46,11 @@ export function BackupMenu() {
             <button type="button" className={ITEM} onClick={() => void backup.resume()}>
               Resume backups
             </button>
+          )}
+          {folder && (
+            <LoadBackup className={ITEM} onLoaded={onLoaded}>
+              Load from this folder…
+            </LoadBackup>
           )}
           {status !== "unsupported" && status !== "framed" && (
             <button type="button" className={ITEM} onClick={() => void backup.choose()}>

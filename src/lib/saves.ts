@@ -24,6 +24,7 @@ export function createSaves(
   old: OldSaves,
   normalize: (c: Campaign) => Campaign,
   toFile: (c: Campaign) => string,
+  fromFile: (text: string) => Campaign | null,
 ) {
   let loaded: Promise<void> | undefined;
   let cache: Campaign[] = [];
@@ -71,7 +72,7 @@ export function createSaves(
       useOld = true;
       cache = old.read();
     }
-    void backup.start({ list: saves.list, toFile });
+    void backup.start({ list: saves.list, toFile, fromFile, restore: saves.restore });
   }
 
   const saves = {
@@ -92,6 +93,11 @@ export function createSaves(
       write(() => browserDb.put("campaigns", saved.id, saved));
       backup.schedule(saved);
       return saved;
+    },
+    /** Bring a campaign back from a backup, as it was then. */
+    restore(c: Campaign) {
+      cache = [...cache.filter((x) => x.id !== c.id), c];
+      write(() => browserDb.put("campaigns", c.id, c));
     },
     /** Change the campaign as it is now. Does nothing if it was deleted in the meantime. */
     update(id: string, change: (c: Campaign) => Campaign): Campaign | undefined {

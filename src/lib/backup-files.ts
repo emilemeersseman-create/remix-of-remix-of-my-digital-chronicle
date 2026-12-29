@@ -35,3 +35,27 @@ export function oldBackups(names: string[], id: string): string[] {
     .slice(KEEP_DAYS)
     .map((f) => f.name);
 }
+
+/** The newest file of every campaign in the folder. */
+export function newestBackups(names: string[]): string[] {
+  const newest = new Map<string, { name: string; day: string }>();
+  for (const name of names) {
+    const [, id, day] = /-([a-z0-9]{8})\.(\d{4}-\d{2}-\d{2})\.chronicle\.json$/.exec(name) ?? [];
+    if (id && day > (newest.get(id)?.day ?? "")) newest.set(id, { name, day });
+  }
+  return [...newest.values()].map((f) => f.name);
+}
+
+/** The file for house rules and starting points. It names the app, because both apps may share a folder. */
+export function setupBackupName(app: string, now = new Date()): string {
+  const day = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
+  return `${app}-house-rules-and-starting-points.${day}.json`;
+}
+
+/** Those files of this app, newest first. */
+export function setupBackups(names: string[], app: string): string[] {
+  const own = new RegExp(`^${app}-house-rules-and-starting-points\\.\\d{4}-\\d{2}-\\d{2}\\.json$`);
+  return names.filter((n) => own.test(n)).sort().reverse();
+}
+
+export const oldSetupBackups = (names: string[], app: string): string[] => setupBackups(names, app).slice(KEEP_DAYS);

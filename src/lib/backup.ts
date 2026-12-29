@@ -1,6 +1,8 @@
 import { useSyncExternalStore } from "react";
 import { browserDb } from "./browser-db";
-import { oldBackups, backupName } from "./backup-files";
+import { backupName, newestBackups, oldBackups, oldSetupBackups, setupBackupName, setupBackups } from "./backup-files";
+import { WORDS } from "./ready-made";
+import { isEmpty, keptFromFile, missingFrom, startingPoints, type Kept } from "./starting-points";
 import type { Campaign } from "./types";
 
 // Folder access exists in Edge and Chrome on a computer, and is not in TypeScript's types yet.
@@ -50,7 +52,15 @@ function whyNot(e: unknown): string {
 const START: BackupState = { status: "off" };
 let state = START;
 let folder: Folder | undefined;
-let source: { list: () => Campaign[]; toFile: (c: Campaign) => string };
+let source: {
+  list: () => Campaign[];
+  toFile: (c: Campaign) => string;
+  /** Null for a file of the other app, or one that is no campaign. */
+  fromFile: (text: string) => Campaign | null;
+  restore: (c: Campaign) => void;
+};
+/** House rules and starting points still to be written. "ifAny" never writes an empty list over an earlier file. */
+let setupWaiting: "no" | "ifAny" | "yes" = "no";
 let timer: ReturnType<typeof setTimeout> | undefined;
 let writing: Promise<void> = Promise.resolve();
 const waiting = new Map<string, Campaign>();
@@ -61,29 +71,72 @@ function set(patch: Partial<BackupState>) {
   for (const l of listeners) l();
 }
 
-async function writeOne(to: Folder, c: Campaign) {
-  const name = backupName(c);
+async function namesIn(from: Folder): Promise<string[]> {
+  const names: string[] = [];
+  for await (const n of from.keys()) names.push(n);
+  return names;
+}
+
+const read = async (from: Folder, name: string) => (await (await from.getFileHandle(name)).getFile()).text();
+
+async function writeFile(to: Folder, name: string, text: string) {
   const file = await to.getFileHandle(name, { create: true });
   // The old file is only replaced once the new one is complete.
   const out = await file.createWritable();
-  await out.write(source.toFile(c));
+  await out.write(text);
   await out.close();
-  const names: string[] = [];
-  for await (const n of to.keys()) names.push(n);
-  for (const old of oldBackups(names, c.id)) await to.removeEntry(old);
+}
+
+async function writeOne(to: Folder, c: Campaign) {
+  await writeFile(to, backupName(c), source.toFile(c));
+  for (const old of oldBackups(await namesIn(to), c.id)) await to.removeEntry(old);
+}
+
+async function writeSetup(to: Folder, evenEmpty: boolean) {
+  const { points, rules } = await startingPoints.load();
+  if (!evenEmpty && isEmpty({ points, rules })) return;
+  await writeFile(to, setupBackupName(WORDS.one), JSON.stringify({ rules, points }, null, 2));
+  for (const old of oldSetupBackups(await namesIn(to), WORDS.one)) await to.removeEntry(old);
+}
+
+/** The newest house rules and starting points in the folder. */
+async function readSetup(from: Folder): Promise<Kept> {
+  const [newest] = setupBackups(await namesIn(from), WORDS.one);
+  return newest ? keptFromFile(await read(from, newest)) : { points: [], rules: [] };
+}
+
+function schedule() {
+  clearTimeout(timer);
+  timer = setTimeout(flush, WAIT);
 }
 
 function flush() {
   clearTimeout(timer);
   writing = writing.then(async () => {
-    if (state.status !== "on" || !folder || waiting.size === 0) return;
-    for (const [id, c] of [...waiting]) {
+    if (state.status !== "on" || !folder || (waiting.size === 0 && setupWaiting === "no")) return;
+    const jobs = [...waiting].map(([id, c]) => async (to: Folder) => {
+      await writeOne(to, c);
+      if (waiting.get(id) === c) waiting.delete(id);
+    });
+    if (setupWaiting !== "no")
+      jobs.push(async (to) => {
+        const now = setupWaiting;
+        setupWaiting = "no";
+        try {
+          await writeSetup(to, now === "yes");
+        } catch (e) {
+          setupWaiting = now;
+          throw e;
+        }
+      });
+    for (const job of jobs) {
+      if (!folder) return;
       try {
-        await writeOne(folder, c);
-        if (waiting.get(id) === c) waiting.delete(id);
+        await job(folder);
         set({ savedAt: Date.now(), error: undefined });
       } catch (e) {
         console.error("backup failed (will retry with the next save):", e);
+        if (!folder) return;
         if ((await folder.queryPermission(RW).catch(() => "denied")) !== "granted")
           set({ status: "paused" });
         else
@@ -98,13 +151,28 @@ function flush() {
 
 function backUpAll() {
   for (const c of source.list()) waiting.set(c.id, c);
+  if (setupWaiting === "no") setupWaiting = "ifAny";
   flush();
+}
+
+/** What the folder holds that this browser does not. */
+export interface Found {
+  /** `here` tells whether an older version is in this browser, which loading replaces. */
+  campaigns: { campaign: Campaign; here: boolean }[];
+  kept: Kept;
+  /** Files that could not be read. */
+  broken: number;
 }
 
 export const backup = {
   /** Pick up the folder chosen earlier. */
   async start(from: typeof source) {
     source = from;
+    startingPoints.onChange(() => {
+      if (state.status !== "on") return;
+      setupWaiting = "yes";
+      schedule();
+    });
     if (!picker()) return set({ status: "unsupported" });
     if (window.self !== window.top) return set({ status: "framed" });
     try {
@@ -118,14 +186,16 @@ export const backup = {
     }
   },
 
-  async choose() {
+  /** Returns whether a folder is in use now. */
+  async choose(): Promise<boolean> {
     set({ help: CHOOSING });
     let chosen: Folder;
     try {
       chosen = await picker()!({ ...RW, id: "chronicle-backups" });
     } catch (e) {
       console.error("no backup folder:", e);
-      return set({ help: whyNot(e) });
+      set({ help: whyNot(e) });
+      return false;
     }
     folder = chosen;
     set({
@@ -135,6 +205,13 @@ export const backup = {
       error: undefined,
       help: undefined,
     });
+    // Before anything is written: a browser that starts empty must not replace what an earlier one kept here.
+    try {
+      const added = await startingPoints.add(await readSetup(chosen));
+      if (!isEmpty(added)) set({ help: "The house rules and starting points in this folder were added to this browser." });
+    } catch (e) {
+      console.error("house rules in the folder could not be read:", e);
+    }
     backUpAll();
     try {
       await browserDb.put("settings", HANDLE, chosen);
@@ -144,20 +221,26 @@ export const backup = {
         help: "Backups work now, but the browser could not remember the folder. Choose it again next time you open the app.",
       });
     }
+    return true;
   },
 
   /** Ask the browser for the folder again. Must follow a click. */
-  async resume() {
-    if (!folder) return;
+  async resume(): Promise<boolean> {
+    if (!folder) return false;
     const answer = await folder.requestPermission(RW).catch(() => "denied");
-    if (answer !== "granted") return set({ help: NOT_ALLOWED });
+    if (answer !== "granted") {
+      set({ help: NOT_ALLOWED });
+      return false;
+    }
     set({ status: "on", error: undefined, help: undefined });
     backUpAll();
+    return true;
   },
 
   async stop() {
     folder = undefined;
     waiting.clear();
+    setupWaiting = "no";
     set({
       status: "off",
       folder: undefined,
@@ -172,8 +255,42 @@ export const backup = {
   schedule(c: Campaign) {
     if (state.status !== "on") return;
     waiting.set(c.id, c);
-    clearTimeout(timer);
-    timer = setTimeout(flush, WAIT);
+    schedule();
+  },
+
+  /** Look for campaigns, house rules and starting points in the folder that are missing or older here. */
+  async find(): Promise<Found> {
+    if (!folder) throw new Error("no backup folder");
+    // Whatever is still to be written would look older than it is.
+    flush();
+    await writing;
+    const from = folder;
+    const here = new Map(source.list().map((c) => [c.id, c]));
+    const found: Found = { campaigns: [], kept: { points: [], rules: [] }, broken: 0 };
+    for (const name of newestBackups(await namesIn(from))) {
+      try {
+        const campaign = source.fromFile(await read(from, name));
+        const mine = campaign && here.get(campaign.id);
+        if (campaign && (!mine || campaign.updatedAt > mine.updatedAt)) found.campaigns.push({ campaign, here: !!mine });
+      } catch (e) {
+        console.error(`${name} could not be read:`, e);
+        found.broken++;
+      }
+    }
+    found.campaigns.sort((a, b) => b.campaign.updatedAt - a.campaign.updatedAt);
+    try {
+      found.kept = missingFrom(await startingPoints.load(), await readSetup(from));
+    } catch (e) {
+      console.error("house rules in the folder could not be read:", e);
+      found.broken++;
+    }
+    return found;
+  },
+
+  /** Put what the player picked from the folder in this browser. */
+  async load(campaigns: Campaign[], kept?: Kept) {
+    for (const c of campaigns) source.restore(c);
+    if (kept) await startingPoints.add(kept);
   },
 };
 

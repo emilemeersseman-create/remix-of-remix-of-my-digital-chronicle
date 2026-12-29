@@ -61,12 +61,19 @@ function Index() {
     if (next) show(next);
   };
 
+  /** After loading from the backup folder: the open campaign may have a newer version now. */
+  const reload = () => {
+    refresh();
+    setCampaign((now) => (now && storage.get(now.id)) ?? now);
+  };
+
   if (!hydrated) return <div className="min-h-screen bg-background" />;
 
   if (creatingNew || !campaign) {
     return (
       <CampaignSetup
         campaigns={all}
+        onLoaded={reload}
         onCancel={campaign ? () => setCreatingNew(false) : undefined}
         onStart={(c) => {
           storage.setActive(c.id);
@@ -105,6 +112,7 @@ function Index() {
             setCampaign(c);
           }
         }}
+        onLoaded={reload}
         onNew={() => setCreatingNew(true)}
         onDelete={() => {
           storage.remove(campaign.id);

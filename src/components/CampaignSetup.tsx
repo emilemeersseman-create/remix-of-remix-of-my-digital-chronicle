@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
+import { LoadBackup } from "@/components/LoadBackup";
 import { Button } from "@/components/ui/button";
 import { FormBox, FormContext, INPUT, QUIET_BUTTON, SMALL_BUTTON } from "@/components/SetupFields";
 import { Choice, PeopleSection, PositionSection, RulesSection, SceneChoice } from "@/components/SetupSections";
@@ -18,6 +19,8 @@ interface Props {
   campaigns: Campaign[];
   onStart: (c: Campaign) => void;
   onCancel?: () => void;
+  /** Campaigns were loaded from the backup folder. */
+  onLoaded: () => void;
   /** Shown above the form. */
   children?: React.ReactNode;
 }
@@ -32,7 +35,7 @@ function explain(e: unknown, otherwise: string): string {
   return otherwise;
 }
 
-export function CampaignSetup({ campaigns, onStart, onCancel, children }: Props) {
+export function CampaignSetup({ campaigns, onStart, onCancel, onLoaded, children }: Props) {
   const [form, setForm] = useState<CampaignForm | null>(null);
   const [points, setPoints] = useState<StartingPoint[]>([]);
   const [rules, setRules] = useState<string[]>([]);
@@ -170,6 +173,21 @@ export function CampaignSetup({ campaigns, onStart, onCancel, children }: Props)
           <p className="mt-4 font-serif text-lg italic text-muted-foreground">{WORDS.intro}</p>
         </div>
         {children}
+        <div className="mb-8">
+          <LoadBackup
+            showHelp
+            className={SMALL_BUTTON}
+            onLoaded={() => {
+              void startingPoints.load().then((kept) => {
+                setPoints(kept.points);
+                setRules(kept.rules);
+              });
+              onLoaded();
+            }}
+          >
+            Load from your backup folder
+          </LoadBackup>
+        </div>
 
         <div className="mb-8 space-y-3 rounded border border-gold/40 bg-card/70 p-4 shadow-gold sm:p-5">
           <FormBox name="idea" label="Start from one sentence" rows={2} placeholder={WORDS.idea} />

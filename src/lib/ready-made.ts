@@ -23,6 +23,9 @@ export const WORDS = {
   due: "Lady Day, 25 March 1799",
 };
 
+/** What a backup file does not hold. */
+export const LOAD_NOTE = "Pictures stay in the browser you added them in; only their descriptions are in the backup.";
+
 export const DEFAULT_TONE = "Grand and historically rich.";
 
 /** The request that opens the story. */

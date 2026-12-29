@@ -13,6 +13,7 @@ interface Props {
   onNew: () => void;
   onDelete: () => void;
   onUpdate: (c: Campaign) => void;
+  onLoaded: () => void;
   panel: Panel;
   onPanel: (panel: Panel) => void;
 }
@@ -36,7 +37,7 @@ function safeFilename(title: string) {
   return `chronicle-${base || "campaign"}.json`;
 }
 
-export function CampaignHeader({ campaign, allCampaigns, onSwitch, onNew, onDelete, onUpdate, panel, onPanel }: Props) {
+export function CampaignHeader({ campaign, allCampaigns, onSwitch, onNew, onDelete, onUpdate, onLoaded, panel, onPanel }: Props) {
   const [open, setOpen] = useState(false);
   const [paceOpen, setPaceOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -71,6 +72,8 @@ export function CampaignHeader({ campaign, allCampaigns, onSwitch, onNew, onDele
         corrections: Array.isArray(parsed.corrections) ? parsed.corrections : undefined,
         asides: Array.isArray(parsed.asides) ? parsed.asides : undefined,
         branch: parsed.branch,
+        form: parsed.form,
+        origin: parsed.origin,
       };
       if (allCampaigns.some((c) => c.id === imported.id)) imported.id = crypto.randomUUID();
       const saved = storage.save(normalize(imported));
@@ -141,7 +144,7 @@ export function CampaignHeader({ campaign, allCampaigns, onSwitch, onNew, onDele
           )}
         </div>
         <NarratorMenu />
-        <BackupMenu />
+        <BackupMenu onLoaded={onLoaded} />
         <button
           onClick={() => setOpen((o) => !o)}
           className="rounded border border-border px-3 py-1.5 text-xs uppercase tracking-[0.2em] text-muted-foreground hover:border-gold hover:text-gold"

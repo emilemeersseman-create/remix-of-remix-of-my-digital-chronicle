@@ -111,6 +111,10 @@ const saves = createSaves(
   },
   normalize,
   campaignFile,
+  (text) => {
+    const c = JSON.parse(text) as Partial<Campaign> | null;
+    return c && typeof c.id === "string" && c.setup && Array.isArray(c.messages) ? normalize(c as Campaign) : null;
+  },
 );
 
 /** A campaign as a file. Earlier records are only for undo, so the file goes without them. */
