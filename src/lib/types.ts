@@ -175,7 +175,7 @@ export interface Checkpoint {
 export interface Portrait {
   image: string;
   from: "painted" | "uploaded";
-  /** An uploaded face the player says is made up, so it may appear in painted scenes. */
+  /** False when the player says an uploaded face is a real person, who then stays out of painted scenes. */
   madeUp?: boolean;
 }
 

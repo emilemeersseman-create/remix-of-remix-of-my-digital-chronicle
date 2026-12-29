@@ -41,9 +41,11 @@ export function guessVoice(
 }
 
 /** The character who narrates this campaign, with the face to show. Null for the app's own narrator. */
-export function narratorOf(c: Pick<Campaign, "world" | "portraits" | "narrator">): {
+export function narratorOf(c: Pick<Campaign, "world" | "portraits" | "narrator" | "voices">): {
   name: string;
   voice: CharacterNarrator["voice"];
+  /** The voice the player chose for them. */
+  chosen?: string;
   /** Whether the picture differs from the character's own portrait. */
   own: boolean;
   /** Null while the character has no picture. */
@@ -54,7 +56,13 @@ export function narratorOf(c: Pick<Campaign, "world" | "portraits" | "narrator">
   const image = ownImage ?? portraitOf(c, name)?.image;
   // Where the lips are only counts for the picture they were found in.
   const mouth = image && lips?.of === pictureMark(image) ? lips.mouth : undefined;
-  return { name, voice, own: !!ownImage, face: image ? { kind: "photo", image, mouth } : null };
+  return {
+    name,
+    voice,
+    chosen: c.voices?.[name.trim().toLowerCase()],
+    own: !!ownImage,
+    face: image ? { kind: "photo", image, mouth } : null,
+  };
 }
 
 /** Let someone narrate, or nobody in particular. */

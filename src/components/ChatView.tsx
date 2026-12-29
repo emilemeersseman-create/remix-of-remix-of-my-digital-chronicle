@@ -20,6 +20,7 @@ import { storage } from "@/lib/storage";
 import { splitStatus } from "@/lib/status";
 import { splitSuggestions, withSuggestion } from "@/lib/suggestions";
 import { narrator } from "@/lib/narrator";
+import { PaintedWith } from "@/components/PaintedWith";
 import { ReadAloud } from "@/components/ReadAloud";
 import { SuggestedActions } from "@/components/SuggestedActions";
 import { BranchButton, type Branching } from "@/components/BranchButton";
@@ -49,6 +50,8 @@ interface Illustration {
   image?: string;
   /** Painted by the second model, after the first declined. */
   second?: boolean;
+  /** Whose portraits the painter was given. */
+  faces?: string[];
   loading: boolean;
   error?: string;
 }
@@ -329,10 +332,11 @@ export function ChatView({ campaign, onUpdate, onChange, busy: loading, onBusy, 
     const show = (illustration: Illustration) => setIllustrations((all) => ({ ...all, [id]: { ...all[id], ...illustration } }));
     show({ loading: true, error: undefined });
     try {
-      const painting = await runPaint({
-        data: { scene: sceneForPainter(campaignRef.current, content), faces: facesForPainter(campaignRef.current, content) },
-      });
-      show({ ...painting, loading: false });
+      const present = campaignRef.current.messages.find((m) => m.id === id)?.present;
+      const faces = facesForPainter(campaignRef.current, { content, present });
+      const scene = sceneForPainter(campaignRef.current, content, faces);
+      const painting = await runPaint({ data: { scene, faces } });
+      show({ ...painting, faces: faces.map((f) => f.name), loading: false });
     } catch (e) {
       const msg = e instanceof Error ? e.message : "";
       show({
@@ -548,6 +552,7 @@ const MessageItem = memo(function MessageItem({
       {illustration?.image && (
         <img src={illustration.image} alt="Illustration of this scene" className="mt-4 block w-full max-w-3xl rounded border border-gold/30" />
       )}
+      {illustration?.image && <PaintedWith names={illustration.faces} />}
       {illustration?.second && (
         <p className="mt-2 text-xs text-muted-foreground">
           The first image model could not paint this scene, so a second one did. That costs about as much as four turns.

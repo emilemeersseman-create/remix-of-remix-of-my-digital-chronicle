@@ -22,6 +22,9 @@ export function portraitOf({ world, portraits }: Faces, name: string): Portrait 
   return key ? portraits[key] : undefined;
 }
 
+/** Whether painted scenes may show this face. Uploaded faces count as made up until the player says otherwise. */
+export const mayBePainted = (p: Portrait): boolean => p.from === "painted" || p.madeUp !== false;
+
 /** Give someone a portrait, or take it away. */
 export function withPortrait(c: Campaign, name: string, portrait: Portrait | null): Campaign {
   const portraits = { ...c.portraits };

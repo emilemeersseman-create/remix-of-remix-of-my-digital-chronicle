@@ -52,7 +52,8 @@ export function NarratorFigure({ campaign, onChange, latest, compact }: Props) {
   const person = narratorOf(campaign);
   const face = person ? person.face : usual;
   const voice = person?.voice ?? "woman";
-  useEffect(() => narrator.speakAs(voice), [voice]);
+  const chosen = person?.chosen;
+  useEffect(() => narrator.speakAs(voice, chosen), [voice, chosen]);
 
   // The narrator reads a character's lines in that character's voice.
   const open = useRef(campaign);

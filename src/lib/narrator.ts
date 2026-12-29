@@ -62,6 +62,8 @@ let started = false;
 let run = 0;
 /** Whose voice reads: the narrator is a woman, but a character who narrates may be a man. */
 let gender: Gender = "woman";
+/** The voice chosen for the character who narrates. */
+let own: string | undefined;
 /** Everyone who speaks in the open campaign. */
 let rolesFor: ((newest: Speaker[]) => Role[]) | null = null;
 let nameOf = (name: string) => name;
@@ -255,10 +257,12 @@ export const narrator = {
       set({ error: { id, text } });
     };
     const text = spokenText(stripLedger(signQuotes(markdown, state.cast ? speakers : [])));
-    const best = (language: Language, preferred: string | null) =>
-      gender === "woman"
-        ? selectFemaleVoice(voices, preferred, language)
-        : voicesOf(voices, language, "man")[0];
+    const best = (language: Language, preferred: string | null) => {
+      const able = voicesOf(voices, language, gender);
+      const chosen = able.find((v) => v.name === own);
+      if (chosen) return chosen;
+      return gender === "woman" ? selectFemaleVoice(voices, preferred, language) : able[0];
+    };
     const english = best("en", state.voice);
     // Without a Dutch voice, an English one still reads the text, though with an accent.
     const voice = languageOf(text) === "nl" ? (best("nl", state.voiceNl) ?? english) : english;
@@ -271,7 +275,7 @@ export const narrator = {
       return;
     }
     const language = voice === english ? "en" : "nl";
-    const own = helpers(voices, voice, language);
+    const reading = helpers(voices, voice, language);
     const roles = state.cast && speakers.length > 0 ? (rolesFor?.(speakers) ?? []) : [];
     const cast = castVoices(roles, voices, language, voice);
     // The speakers of this reply are the last ones that were asked about, under their full names.
@@ -281,7 +285,7 @@ export const narrator = {
       const theirs = name ? cast.get(name) : undefined;
       return speechChunks(text).map((chunk) => ({
         text: chunk,
-        voices: theirs ? [...new Set([theirs.voice, ...own])] : own,
+        voices: theirs ? [...new Set([theirs.voice, ...reading])] : reading,
         pitch: theirs?.pitch ?? 1,
         speaker: theirs ? name : null,
       }));
@@ -293,11 +297,13 @@ export const narrator = {
     speak(parts, current, fail);
   },
 
-  /** Read with a woman's or a man's voice from now on. */
-  speakAs(next: Gender) {
-    if (next === gender) return;
+  /** Read with a woman's or a man's voice from now on, and with this one where it can read the language. */
+  speakAs(next: Gender, voice?: string) {
+    if (next === gender && voice === own) return;
+    // A sample of the newly chosen voice may go on.
+    if (state.speakingId !== "sample") narrator.stop();
     gender = next;
-    narrator.stop();
+    own = voice;
   },
 
   /** Say who can speak in the open campaign, and under which full name. Null when none is open. */
@@ -307,9 +313,7 @@ export const narrator = {
   },
 
   /** Hear one voice, to choose it. */
-  sample(voiceName: string, text: string) {
-    const voice = state.voices.find((v) => v.name === voiceName);
-    if (!voice) return;
+  sample(voice: SpeechSynthesisVoice, text: string) {
     narrator.stop();
     set({ speakingId: "sample", error: null });
     speak([{ text, voices: [voice], pitch: 1, speaker: null }], run, (message) => {

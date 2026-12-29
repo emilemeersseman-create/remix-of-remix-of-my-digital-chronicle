@@ -24,10 +24,10 @@ export function painterPrompt(scene: string, faces: KnownFace[] = []): string {
   return [
     "Show one moment from the fictional story below as a photograph taken on a film set: a real camera, natural light, real skin, fabric and stone, period-accurate clothing and buildings, expressive faces. Not a painting, drawing or 3D render.",
     faces.length
-      ? `The reference pictures show invented characters from this story: ${faces.map((f, i) => `picture ${i + 1} is ${f.name}`).join(", ")}. When they are in the scene, give them exactly that face, hair and age, seen from whatever side and in whatever light the scene asks for. Take their clothes from the scene. Do not copy the pictures' backgrounds or poses, and nobody else gets those faces.`
+      ? `The reference pictures show invented characters from this story: ${faces.map((f, i) => `picture ${i + 1} is ${f.name}`).join(", ")}. When they are in the scene, give them exactly that face, hair and age, seen from whatever side and in whatever light the scene asks for. Take their clothes from the scene. Do not copy the pictures' backgrounds or poses, and nobody else gets those faces. Prefer a moment in which they are clearly visible, near enough to be recognised.`
       : "",
     'The story calls the player "you". Show the scene through their eyes, or show them from behind, without their face.',
-    "Everyone is invented: do not make anybody look like a real person, unless the text itself names a historical figure.",
+    `Everyone is invented: ${faces.length ? "apart from following the reference pictures, " : ""}do not make anybody look like a real person, unless the text itself names a historical figure.`,
     "Choose the most striking visible moment. Show only what the text states or what its time and place imply; do not add other characters or move it elsewhere.",
     "Everyone shown is an adult and dressed. Where the story is violent or criminal, show it like a film still suited to a general audience: tension, movement and faces, without blood or wounds. Where it is romantic or intimate, show closeness only: a look, a touch, an embrace or a kiss.",
     "No text, captions, speech bubbles or interface in the image.",

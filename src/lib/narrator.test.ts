@@ -129,3 +129,14 @@ test("characters say their own lines, unless that is switched off", async () => 
   narrator.configure({ cast: true });
   narrator.castWith(null);
 });
+
+test("a character who narrates uses the chosen voice, and another one when it is missing", async () => {
+  const [ava, aria] = speechSynthesis.getVoices().map((v) => v.name);
+  narrator.speakAs("woman", aria);
+  await read();
+  expect(new Set(said.map((s) => s.voice))).toEqual(new Set([aria]));
+  narrator.speakAs("woman", "A voice that is not here now");
+  await read();
+  expect(new Set(said.map((s) => s.voice))).toEqual(new Set([ava]));
+  narrator.speakAs("woman");
+});

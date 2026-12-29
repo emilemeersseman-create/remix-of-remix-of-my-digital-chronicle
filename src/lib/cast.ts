@@ -46,12 +46,22 @@ export function rolesOf(c: Cast, newest: Speaker[] = []): Role[] {
   return [...roles.values()];
 }
 
-/** Choose a voice for someone, or null to let the app choose. */
-export function withVoice(c: Campaign, name: string, voice: string | null): Campaign {
+/** Choose a voice for someone, or null to let the app choose. It is also their voice when they narrate. */
+export function withVoice(
+  c: Campaign,
+  name: string,
+  voice: string | null,
+  gender?: Gender,
+): Campaign {
   const voices = { ...c.voices };
   delete voices[norm(name)];
   if (voice) voices[norm(name)] = voice;
-  return { ...c, voices };
+  const narrates = c.narrator && norm(c.narrator.name) === norm(name);
+  return {
+    ...c,
+    voices,
+    narrator: narrates && gender ? { ...c.narrator!, voice: gender } : c.narrator,
+  };
 }
 
 export interface CastVoice<T> {

@@ -1,38 +1,47 @@
+import { fullName } from "./cast";
 import { namedIn } from "./characters";
 import type { KnownFace } from "./painter";
-import { portraitOf } from "./portraits";
+import { mayBePainted, portraitOf } from "./portraits";
 import { stripLedger } from "./speech";
 import { splitSuggestions } from "./suggestions";
-import type { Campaign } from "./types";
+import type { Campaign, ChatMessage } from "./types";
 
 /** People whose looks are described to the painter. */
 const MAX_PEOPLE = 4;
 
-/** The faces of those people, so the painter can show them as the player knows them. */
-export function facesForPainter(c: Campaign, reply: string): KnownFace[] {
-  const scene = stripLedger(splitSuggestions(reply).story);
-  return namedIn(c.world.characters, scene)
-    .slice(0, MAX_PEOPLE)
-    .flatMap((i) => {
-      const { name } = c.world.characters[i];
+/** The faces of the people in a reply, so the painter can show them as the player knows them. */
+export function facesForPainter(
+  c: Pick<Campaign, "world" | "portraits">,
+  { content, present = [] }: Pick<ChatMessage, "content" | "present">,
+): KnownFace[] {
+  const cards = c.world.characters;
+  const scene = stripLedger(splitSuggestions(content).story);
+  // Who is there comes first. New people have no card yet, but may have a portrait.
+  const names = [
+    ...present.map((n) => fullName(c, n)),
+    ...namedIn(cards, scene).map((i) => cards[i].name),
+  ];
+  return [...new Set(names)]
+    .flatMap((name) => {
       const portrait = portraitOf(c, name);
-      // Someone's own picture is only used when the player says it is a made-up face.
-      return portrait && (portrait.from === "painted" || portrait.madeUp)
-        ? [{ name, image: portrait.image }]
-        : [];
-    });
+      // An uploaded picture stays out when the player says it shows a real person.
+      return portrait && mayBePainted(portrait) ? [{ name, image: portrait.image }] : [];
+    })
+    .slice(0, MAX_PEOPLE);
 }
 
 /** What the painter needs to know: the scene, its time and place, and how the people in it look. */
 export function sceneForPainter(
   { setup, world }: Pick<Campaign, "setup" | "world">,
   reply: string,
+  faces: KnownFace[] = [],
 ): string {
   const scene = stripLedger(splitSuggestions(reply).story);
   const people = namedIn(world.characters, scene)
     .slice(0, MAX_PEOPLE)
     .map((i) => world.characters[i])
-    .filter((c) => c.look)
+    // A description could contradict the portrait, so whoever has one goes without.
+    .filter((c) => c.look && !faces.some((f) => f.name === c.name))
     .map((c) => `- ${c.name}: ${c.look}`);
   return [
     `Time: ${world.currentDate || setup.era}`,

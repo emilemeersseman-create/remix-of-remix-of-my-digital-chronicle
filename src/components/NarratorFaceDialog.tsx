@@ -5,6 +5,7 @@ import { NarratorPicture } from "@/components/NarratorFigure";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Face } from "@/components/Face";
+import { VoiceSelect } from "@/components/VoiceSelect";
 import { whyFailed } from "@/lib/ai-errors";
 import { findFace } from "@/lib/face-finder";
 import { backup, useBackup, type SavedNarrator } from "@/lib/backup";
@@ -15,10 +16,12 @@ import {
   withNarratorPicture,
   withSamePicture,
 } from "@/lib/campaign-narrator";
+import { withVoice } from "@/lib/cast";
 import { narrator, useNarrator } from "@/lib/narrator";
 import { setNarratorFace, useNarratorFace, type NarratorFace } from "@/lib/narrator-face";
 import { findMouth, paintNarrator, paintPortrait } from "@/lib/portrait.functions";
 import { personForPainter } from "@/lib/portraits";
+import { languageOf } from "@/lib/speech";
 import { squarePicture, type Crop } from "@/lib/square";
 import { USUAL_MOUTH, type Mouth } from "@/lib/talking-photo";
 import type { Campaign } from "@/lib/types";
@@ -211,30 +214,14 @@ export function NarratorFaceDialog({ campaign, onChange, onClose }: Props) {
             ))}
           </select>
           {person && (
-            <div
-              className="flex items-center gap-2 text-sm"
-              role="group"
-              aria-label="Voice of the narrator"
-            >
-              <span className="mr-1 text-muted-foreground">Voice</span>
-              {(["woman", "man"] as const).map((voice) => (
-                <button
-                  key={voice}
-                  type="button"
-                  aria-pressed={person.voice === voice}
-                  onClick={() =>
-                    onChange((c) => (c.narrator ? { ...c, narrator: { ...c.narrator, voice } } : c))
-                  }
-                  className={`min-h-9 rounded border px-3 ${
-                    person.voice === voice
-                      ? "border-gold text-gold"
-                      : "border-border text-foreground"
-                  }`}
-                >
-                  {voice === "woman" ? "A woman's" : "A man's"}
-                </button>
-              ))}
-            </div>
+            <VoiceSelect
+              label={`Voice of ${person.name}, also in the story`}
+              language={languageOf(campaign.messages.at(-1)?.content ?? "")}
+              value={person.chosen}
+              onChoose={(voice, gender) =>
+                onChange((c) => withVoice(c, person.name, voice, gender))
+              }
+            />
           )}
         </div>
         <div className="relative mx-auto size-64 overflow-hidden rounded border border-gold/40">
