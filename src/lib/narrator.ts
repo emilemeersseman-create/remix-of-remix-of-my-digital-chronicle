@@ -48,6 +48,8 @@ interface NarratorState extends NarratorSettings {
   voices: SpeechSynthesisVoice[];
   /** Whether the player's own voices were found. */
   ownStatus: "off" | "searching" | "ready" | "missing";
+  /** Who reads: a woman or a man, and the voice chosen for the character who narrates. */
+  reader: { gender: Gender; voice?: string };
 }
 
 const DEFAULTS: NarratorSettings = {
@@ -65,6 +67,7 @@ const SERVER_STATE: NarratorState = {
   error: null,
   voices: [],
   ownStatus: "off",
+  reader: { gender: "woman" },
 };
 
 const supported = () => typeof window !== "undefined" && "speechSynthesis" in window;
@@ -414,6 +417,7 @@ export const narrator = {
     if (state.speakingId !== "sample") narrator.stop();
     gender = next;
     own = voice;
+    set({ reader: { gender, voice } });
   },
 
   /** Say who can speak in the open campaign, and under which full name. Null when none is open. */

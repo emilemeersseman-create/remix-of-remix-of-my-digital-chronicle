@@ -141,6 +141,17 @@ test("a character who narrates uses the chosen voice, and another one when it is
   narrator.speakAs("woman");
 });
 
+test("a voice that is tried out is heard, also when a character narrates in another one", async () => {
+  const [ava, aria] = speechSynthesis.getVoices();
+  narrator.speakAs("woman", ava.name);
+  expect(narratorState().reader).toEqual({ gender: "woman", voice: ava.name });
+  said.length = 0;
+  narrator.sample(aria as SpeechSynthesisVoice, "You again.");
+  for (let i = 0; i < 200 && narratorState().speakingId; i++) await new Promise((r) => setTimeout(r, 5));
+  expect(said.map((s) => s.voice)).toEqual([aria.name]);
+  narrator.speakAs("woman");
+});
+
 test("when an own voice does not answer, another voice reads the whole text", async () => {
   const realFetch = globalThis.fetch;
   let asked = 0;

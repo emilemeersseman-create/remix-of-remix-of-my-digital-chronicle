@@ -37,7 +37,9 @@ export function NarratorMenu() {
   const chosen = { voice, voiceNl };
   const all = useNarrator((s) => s.voices);
   const error = useNarrator((s) => (s.error?.id === "sample" ? s.error.text : null));
-  const sample = (text: string = LANGUAGES[0].sample) => void narrator.play("sample", text);
+  const reader = useNarrator((s) => s.reader);
+  // A character who narrates may have a voice that goes before the one chosen here.
+  const theirOwn = reader.gender === "man" || all.some((v) => v.name === reader.voice);
 
   return (
     <div className="relative">
@@ -101,7 +103,7 @@ export function NarratorMenu() {
                 aria-pressed={s.rate === rate}
                 onClick={() => {
                   narrator.configure({ rate: s.rate });
-                  sample();
+                  void narrator.play("sample", LANGUAGES[0].sample);
                 }}
                 className={`flex-1 rounded border px-2 py-1 text-xs ${
                   s.rate === rate ? "border-gold text-gold" : "border-border text-muted-foreground"
@@ -111,6 +113,13 @@ export function NarratorMenu() {
               </button>
             ))}
           </div>
+
+          {theirOwn && (
+            <p className="mt-3 text-xs text-muted-foreground">
+              A character reads this story in a voice of their own. To change it, press Change
+              narrator below the picture, or their face under In this scene.
+            </p>
+          )}
 
           <div className="mt-3 max-h-[40vh] overflow-y-auto" role="group" aria-label="Voice">
             {LANGUAGES.map(({ language, setting, label, sample: text }) => {
@@ -127,7 +136,7 @@ export function NarratorMenu() {
                       aria-pressed={v === active}
                       onClick={() => {
                         narrator.configure({ [setting]: v.name });
-                        sample(text);
+                        narrator.sample(v, text);
                       }}
                       className={`block w-full rounded px-2 py-1.5 text-left text-sm hover:bg-secondary ${
                         v === active ? "bg-secondary/60 text-gold" : "text-foreground"
