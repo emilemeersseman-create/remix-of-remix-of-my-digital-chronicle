@@ -24,11 +24,19 @@ export const PACE_GUIDANCE: Record<Pace, string> = {
 };
 
 
+export interface Picture {
+  id: string;
+  name: string;
+  /** What the AI saw in the picture, so later turns still know it. */
+  description?: string;
+}
+
 export interface ChatMessage {
   id: string;
   role: Role;
   content: string;
   ts: number;
+  pictures?: Picture[];
 }
 
 export interface LedgerEntry {

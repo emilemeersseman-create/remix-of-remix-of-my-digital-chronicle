@@ -1,18 +1,39 @@
 import { memo, useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import { useServerFn } from "@tanstack/react-start";
-import { playTurn, compressAndUpdate } from "@/lib/chronicle.functions";
+import { ImagePlus, X } from "lucide-react";
+import { playTurn, compressAndUpdate, describePicture } from "@/lib/chronicle.functions";
 import { promptMessages, shouldRecord, unrecordedMessages } from "@/lib/memory";
+import { contentForAI, earlierPictureNotes, picturesToDescribe } from "@/lib/picture-notes";
+import { addPicture, loadPicture } from "@/lib/pictures";
 import { storage } from "@/lib/storage";
-import type { Campaign, ChatMessage } from "@/lib/types";
+import type { Campaign, ChatMessage, Picture } from "@/lib/types";
 
 interface Props {
   campaign: Campaign;
   onUpdate: (c: Campaign) => void;
 }
 
+/** The server accepts this many pictures per action; any others arrive as descriptions. */
+const MAX_IMAGES = 6;
+const PICTURE_MISSED =
+  "The Chronicler could not fully read your picture, so it may be missing from this reply or from later ones. It will be tried again on your next action.";
+
+function withDescriptions(c: Campaign, described: Map<string, string>): Campaign {
+  if (described.size === 0) return c;
+  const update = (p: Picture): Picture =>
+    described.has(p.id) ? { ...p, description: described.get(p.id) } : p;
+  return {
+    ...c,
+    messages: c.messages.map((m) => (m.pictures?.length ? { ...m, pictures: m.pictures.map(update) } : m)),
+  };
+}
+
 export function ChatView({ campaign, onUpdate }: Props) {
   const [input, setInput] = useState("");
+  const [pictures, setPictures] = useState<Picture[]>([]);
+  const [adding, setAdding] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -20,6 +41,7 @@ export function ChatView({ campaign, onUpdate }: Props) {
 
   const runTurn = useServerFn(playTurn);
   const runCompress = useServerFn(compressAndUpdate);
+  const runDescribe = useServerFn(describePicture);
 
   // The dev server occasionally returns its HMR reload page (FORCE_RELOAD HTML)
   // instead of JSON while Vite is re-optimizing deps. Detect that so we can
@@ -52,7 +74,33 @@ export function ChatView({ campaign, onUpdate }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  async function send(userText: string, isOpener = false) {
+  /**
+   * Show the AI the new pictures, and put every picture it has not described
+   * yet into words. A picture that fails is skipped and tried again next turn.
+   */
+  async function lookAtPictures(c: Campaign, fresh: Picture[]) {
+    const images: string[] = [];
+    const described = new Map<string, string>();
+    let missed = false;
+    const all = c.messages.flatMap((m) => m.pictures ?? []);
+    await Promise.all(
+      picturesToDescribe(all, fresh).map(async (picture) => {
+        const isFresh = fresh.includes(picture);
+        try {
+          const image = await loadPicture(picture);
+          if (isFresh) images.push(image);
+          const { description } = await runDescribe({ data: { image } });
+          described.set(picture.id, description);
+        } catch (e) {
+          console.error("picture could not be read (will retry next turn):", e);
+          if (isFresh) missed = true;
+        }
+      }),
+    );
+    return { campaign: withDescriptions(c, described), images: images.slice(0, MAX_IMAGES), missed };
+  }
+
+  async function send(userText: string, isOpener = false, pictures: Picture[] = []) {
     setError(null);
     setLoading(true);
 
@@ -61,6 +109,7 @@ export function ChatView({ campaign, onUpdate }: Props) {
       role: "user",
       content: userText,
       ts: Date.now(),
+      pictures,
     };
 
     // Snapshot pre-send state, then optimistically add user message.
@@ -74,10 +123,18 @@ export function ChatView({ campaign, onUpdate }: Props) {
     }
 
     try {
+      const seen = await lookAtPictures(working, pictures);
+      if (seen.campaign !== working) {
+        working = seen.campaign;
+        storage.save(working);
+        onUpdate(working);
+      }
+
+      const sent = promptMessages(working);
       // Remove the just-added user message from history (it's sent as userMessage).
       const recent = isOpener
         ? []
-        : promptMessages(working).slice(0, -1).map((m) => ({ role: m.role, content: m.content }));
+        : sent.slice(0, -1).map((m) => ({ role: m.role, content: contentForAI(m) }));
 
       const { narration } = await withRetry(() =>
         runTurn({
@@ -86,7 +143,9 @@ export function ChatView({ campaign, onUpdate }: Props) {
             summary: working.summary,
             world: working.world,
             recentMessages: recent,
-            userMessage: userText,
+            userMessage: isOpener ? userText : contentForAI(sent[sent.length - 1]),
+            images: seen.images,
+            pictureNotes: earlierPictureNotes(working.messages, working.messages.length - sent.length),
           },
         }),
       );
@@ -101,6 +160,7 @@ export function ChatView({ campaign, onUpdate }: Props) {
       working = { ...working, messages: [...working.messages, aiMsg] };
       storage.save(working);
       onUpdate(working);
+      if (seen.missed) setError(PICTURE_MISSED);
 
       // Fold new messages into the record. Each message is folded exactly once, so
       // income and expenses are never counted twice. On failure the messages stay
@@ -112,7 +172,7 @@ export function ChatView({ campaign, onUpdate }: Props) {
               setup: working.setup,
               previousSummary: working.summary,
               world: working.world,
-              messagesToCompress: unrecordedMessages(working).map((m) => ({ role: m.role, content: m.content })),
+              messagesToCompress: unrecordedMessages(working).map((m) => ({ role: m.role, content: contentForAI(m) })),
             },
           });
           working = { ...working, world, summary, summarizedThrough: working.messages.length - 1 };
@@ -136,9 +196,26 @@ export function ChatView({ campaign, onUpdate }: Props) {
   const onSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const text = input.trim();
-    if (!text || loading) return;
+    if ((!text && pictures.length === 0) || loading || adding) return;
     setInput("");
-    void send(text);
+    setPictures([]);
+    void send(text, false, pictures);
+  };
+
+  const onFiles = async (files: File[]) => {
+    if (files.length === 0) return;
+    setAdding(true);
+    setError(null);
+    try {
+      for (const file of files) {
+        const picture = await addPicture(file);
+        setPictures((items) => [...items, picture]);
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "The picture could not be added.");
+    } finally {
+      setAdding(false);
+    }
   };
 
   return (
@@ -151,7 +228,7 @@ export function ChatView({ campaign, onUpdate }: Props) {
             </div>
           )}
           {campaign.messages.map((m) => (
-            <MessageItem key={m.id} role={m.role} content={m.content} />
+            <MessageItem key={m.id} role={m.role} content={m.content} pictures={m.pictures} />
           ))}
           {loading && (
             <div className="divider-ornament text-sm italic">
@@ -167,7 +244,47 @@ export function ChatView({ campaign, onUpdate }: Props) {
       </div>
 
       <form onSubmit={onSubmit} className="border-t border-border bg-card/60 p-4">
+        {pictures.length > 0 && (
+          <div className="mx-auto mb-3 flex max-w-3xl gap-2 overflow-x-auto">
+            {pictures.map((picture) => (
+              <div key={picture.id} className="relative shrink-0">
+                <PictureView picture={picture} className="h-24 w-24 object-cover" />
+                <button
+                  type="button"
+                  onClick={() => setPictures((items) => items.filter((p) => p.id !== picture.id))}
+                  aria-label={`Remove ${picture.name}`}
+                  className="absolute right-1 top-1 rounded bg-background/80 p-1 text-foreground hover:text-gold"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
         <div className="mx-auto flex max-w-3xl gap-3">
+          <button
+            type="button"
+            onClick={() => fileRef.current?.click()}
+            disabled={loading || adding}
+            aria-label="Add picture"
+            title="Add picture"
+            className="rounded border border-border px-3 text-muted-foreground hover:border-gold hover:text-gold disabled:opacity-50"
+          >
+            <ImagePlus className="h-5 w-5" />
+          </button>
+          <input
+            ref={fileRef}
+            type="file"
+            multiple
+            accept="image/jpeg,image/png,image/webp,image/gif"
+            className="hidden"
+            aria-label="Picture file"
+            onChange={(e) => {
+              const files = Array.from(e.target.files ?? []);
+              e.target.value = "";
+              void onFiles(files);
+            }}
+          />
           <textarea
             value={input}
             onChange={(e) => setInput(e.target.value)}
@@ -184,7 +301,7 @@ export function ChatView({ campaign, onUpdate }: Props) {
           />
           <button
             type="submit"
-            disabled={loading || !input.trim()}
+            disabled={loading || adding || (!input.trim() && pictures.length === 0)}
             className="rounded bg-gradient-gold px-6 font-serif text-base font-medium tracking-wide text-ink shadow-gold transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
           >
             Act
@@ -198,7 +315,38 @@ export function ChatView({ campaign, onUpdate }: Props) {
   );
 }
 
-const MessageItem = memo(function MessageItem({ role, content }: { role: string; content: string }) {
+function PictureView({ picture, className }: { picture: Picture; className: string }) {
+  const [src, setSrc] = useState<string>();
+  const [missing, setMissing] = useState(false);
+  useEffect(() => {
+    let active = true;
+    loadPicture(picture).then(
+      (url) => active && setSrc(url),
+      () => active && setMissing(true),
+    );
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [picture.id]);
+  return src ? (
+    <img src={src} alt={picture.name} className={`rounded border border-gold/30 ${className}`} />
+  ) : (
+    <div className="p-2 text-xs text-muted-foreground">
+      {missing ? "This picture is not saved in this browser." : "Loading picture…"}
+    </div>
+  );
+}
+
+const MessageItem = memo(function MessageItem({
+  role,
+  content,
+  pictures,
+}: {
+  role: string;
+  content: string;
+  pictures?: Picture[];
+}) {
   return role === "assistant" ? (
     <article className="prose-chronicle">
       <ReactMarkdown>{content}</ReactMarkdown>
@@ -207,6 +355,9 @@ const MessageItem = memo(function MessageItem({ role, content }: { role: string;
     <div className="flex justify-end">
       <div className="max-w-[80%] rounded border border-gold/30 bg-secondary/60 px-4 py-2.5 font-serif text-base italic text-foreground/90">
         {content}
+        {pictures?.map((picture) => (
+          <PictureView key={picture.id} picture={picture} className="mt-2 max-h-72 object-contain" />
+        ))}
       </div>
     </div>
   );
