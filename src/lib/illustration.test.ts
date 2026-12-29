@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { narratorOf, withNarrator } from "./campaign-narrator";
 import { withVoice } from "./cast";
-import { facesForPainter, sceneForPainter } from "./illustration";
+import { facesForPainter, justBefore, sceneForPainter } from "./illustration";
 import { withPortrait } from "./portraits";
 import { emptyWorld, type Campaign } from "./types";
 
@@ -32,4 +32,16 @@ test("a chosen voice counts for a narrating character, and going back lets the a
   expect(narratorOf(c)).toMatchObject({ voice: "man", chosen: "Some man's voice" });
   c = withVoice(c, "Clara Wouters", null);
   expect(narratorOf(c)?.chosen).toBeUndefined();
+});
+
+test("the painter hears what people were wearing a moment ago", () => {
+  const messages = ["I wait.", "Clara comes in, in a green coat.", "I greet her.", "She sits down."].map((content, i) => ({
+    id: String(i), role: i % 2 ? ("assistant" as const) : ("user" as const), content, ts: i,
+  }));
+  const earlier = justBefore(messages, "3");
+  expect(earlier).toContain("green coat");
+  expect(earlier).not.toContain("sits down");
+  expect(justBefore(messages, "0")).toBe("");
+  expect(sceneForPainter(start, "She sits down.", [], earlier)).toContain("green coat");
+  expect(sceneForPainter(start, "She sits down.")).not.toContain("just before");
 });

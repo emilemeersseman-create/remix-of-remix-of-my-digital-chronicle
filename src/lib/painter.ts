@@ -1,3 +1,5 @@
+import { GATEWAY_URL, logUsage, STORY_MODEL, withLowEffort } from "./gateway";
+
 const GATEWAY = "https://ai.gateway.lovable.dev/v1";
 
 /** Paints first. Good and cheap at medium quality; high costs about four times as much. */
@@ -13,6 +15,8 @@ export interface Painting {
   image: string;
   /** True when the first painter declined the scene. */
   second: boolean;
+  /** True when both declined the scene as written, and a milder version was painted. */
+  milder?: boolean;
 }
 
 /** Someone's face, to be recognised in the picture. */
@@ -22,7 +26,15 @@ export interface KnownFace {
   image: string;
 }
 
-export function painterPrompt(scene: string, faces: KnownFace[] = []): string {
+// These subjects are only brought up when the scene has them. Naming them in every
+// request can make the image models decline scenes in which nothing is going on.
+const UNDRESSED =
+  /\b(naked|nude|nudes|nudity|undress\w*|unclothed|topless|bare-?breasted|naakte?|naaktheid|blote?|bloot|uitgekleed|ontkleed)\b/i;
+const ART =
+  /\b(statues?|sculptures?|marble|frescos?|frescoes|paintings?|standbeeld(en)?|beeldhouwwerk(en)?|schilderij(en)?|marmer(en)?)\b/i;
+
+/** With `mild`, the scene was rewritten because the image models declined it. */
+export function painterPrompt(scene: string, faces: KnownFace[] = [], mild = false): string {
   return [
     "Show one moment from the fictional story below as a photograph taken on a film set: a real camera, natural light, real skin, fabric and stone, period-accurate clothing and buildings, expressive faces. Not a painting, drawing or 3D render.",
     faces.length
@@ -30,15 +42,22 @@ export function painterPrompt(scene: string, faces: KnownFace[] = []): string {
           `The reference pictures show invented characters from this story: ${faces.map((f, i) => `picture ${i + 1} is ${f.name}`).join(", ")}.`,
           "Their faces are locked. Whoever of them is in the scene must be recognisable at once as the same individual: the same bone structure and face shape, eyes, eyebrows, nose, mouth, jaw, skin tone, age, marks, hair colour, hairline and hairstyle. Do not beautify, smooth, make younger or average out a face, and do not blend two of them.",
           "Only the expression may change, to fit the emotion of the moment, and with it the angle and the light. Hair may be wet, loose or covered when the scene says so.",
-          "Take clothes from the scene. Do not copy the pictures' backgrounds or poses, and nobody else gets those faces. Choose a moment and a distance at which these faces are large and clear enough to be recognised, turned at least partly towards the camera.",
+          "The pictures are only there for the head; long hair may go on below the edge. Ignore any clothes, collars, jewellery and headwear in them. Everybody wears what the story says they wear at this moment. If it doesn't say, dress them for the time, the place, the weather and what they are doing, and dress children fully.",
+          "Do not copy the pictures' backgrounds or poses, and nobody else gets those faces. Choose a moment and a distance at which these faces are large and clear enough to be recognised, turned at least partly towards the camera.",
         ].join(" ")
       : "",
     'The story calls the player "you". Show the scene through their eyes, or show them from behind, without their face.',
     `Everyone is invented: ${faces.length ? "apart from following the reference pictures, " : ""}. When the text names a real or historical figure, use their real appearance, at the age they had then.`,
     "Choose the most striking visible moment. Show only what the text states or what its time and place imply; do not add other characters or move it elsewhere.",
-    "The cast are adults in costume. Show what the text describes as directly as a serious film for adults: fights, weapons, blood, injuries and death with their full weight, and romance through closeness, longing looks, touch, embraces and kisses.",
-    "When the story says an adult is naked or undressed, show them in plain underwear or swimwear, or covered by what the scene offers: a sheet, a towel, a robe, water. Keep it natural and unposed, as part of the story. The characters of this story are invented, so this goes for all adults among them. ",
-    "Famous and period works of art that belong to the place, such as Michelangelo's David, a classical marble or a Renaissance painting, look as they really do, nudes included. ",
+    mild
+      ? "Everybody is clothed. The picture suits a general audience."
+      : "The cast are adults in costume. Show what the text describes as directly as a serious film for adults: fights, weapons, blood, injuries and death with their full weight, and romance through closeness, longing looks, touch, embraces and kisses.",
+    !mild && UNDRESSED.test(scene)
+      ? "When the story says an adult is naked or undressed, show them in plain underwear or swimwear, or covered by what the scene offers: a sheet, a towel, a robe, water. Keep it natural and unposed, as part of the story. The characters of this story are invented, so this goes for all adults among them. "
+      : "",
+    !mild && ART.test(scene)
+      ? "Famous and period works of art that belong to the place, such as Michelangelo's David, a classical marble or a Renaissance painting, look as they really do, nudes included. "
+      : "",
     "No text, captions, speech bubbles or interface in the image.",
     scene.slice(0, 12000),
     faces.length
@@ -64,9 +83,45 @@ async function call(path: string, key: string, body: object): Promise<Response> 
   return res;
 }
 
-/** Paint a scene, and let a second model try when the first declines it. */
-export const paint = (scene: string, key: string, faces: KnownFace[] = []): Promise<Painting> =>
-  paintPrompt(painterPrompt(scene, faces), key, { faces });
+/** What both image models answer to a scene they will not paint. */
+const DECLINED = "Neither image model would make this picture. Try again with something else.";
+
+/** Describe the same scene again in a version anyone may see. The picture then really is that version. */
+async function milder(scene: string, key: string): Promise<string> {
+  const res = await withLowEffort((extra) =>
+    fetch(GATEWAY_URL, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: STORY_MODEL,
+        messages: [
+          {
+            role: "user",
+            content: `Describe one moment from the scene below for a photographer, in at most 150 words, in English. Make it a version for a general audience: everybody is fully dressed, in clothes that fit the time and place, people in paintings and statues too, and nobody is seen wounded or dead. Keep the place, the light, the mood, the objects and who is there, by name. Keep "you" for the player. Describe only what is seen, without saying what was changed or left out.\n\n${scene.slice(0, 12000)}`,
+          },
+        ],
+        ...extra,
+      }),
+    }),
+  );
+  if (!res.ok) throw new Error(DECLINED);
+  const json = await res.json();
+  logUsage("milder scene", json);
+  const text = String(json.choices?.[0]?.message?.content ?? "").trim();
+  if (!text) throw new Error(DECLINED);
+  return text;
+}
+
+/** Paint a scene. A second model tries when the first declines it, and after that a milder version is painted. */
+export async function paint(scene: string, key: string, faces: KnownFace[] = []): Promise<Painting> {
+  try {
+    return { ...(await paintPrompt(painterPrompt(scene, faces), key, { faces })), milder: false };
+  } catch (e) {
+    if (!(e instanceof Error) || e.message !== DECLINED) throw e;
+    const prompt = painterPrompt(await milder(scene, key), faces, true);
+    return { ...(await paintPrompt(prompt, key, { faces })), milder: true };
+  }
+}
 
 /** The same request with example pictures goes to another address, as a form with files. */
 async function withFaces(prompt: string, size: string, faces: KnownFace[]): Promise<FormData> {
@@ -124,10 +179,10 @@ export async function paintPrompt(
   });
   if (!second.ok) {
     console.error("second painter:", second.status, (await second.text()).slice(0, 500));
-    throw new Error("Neither image model would make this picture. Try again with something else.");
+    throw new Error(DECLINED);
   }
   const image = (await second.json()).choices?.[0]?.message?.images?.[0]?.image_url?.url;
   if (typeof image !== "string" || !image)
-    throw new Error("Neither image model would make this picture. Try again with something else.");
+    throw new Error(DECLINED);
   return { image, second: true };
 }

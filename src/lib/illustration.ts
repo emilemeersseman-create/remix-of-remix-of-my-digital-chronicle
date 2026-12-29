@@ -31,11 +31,24 @@ export function facesForPainter(
     .slice(0, MAX_PEOPLE);
 }
 
+/** How many messages before the scene are looked at for what people are wearing. */
+const EARLIER = 4;
+
+/** The messages just before a reply, without lists and sums. */
+export function justBefore(messages: ChatMessage[], id: string): string {
+  const at = messages.findIndex((m) => m.id === id);
+  return messages
+    .slice(Math.max(0, at - EARLIER), Math.max(0, at))
+    .map((m) => stripLedger(splitSuggestions(m.content).story).slice(0, 1500))
+    .join("\n\n");
+}
+
 /** What the painter needs to know: the scene, its time and place, and how the people in it look. */
 export function sceneForPainter(
   { setup, world }: Pick<Campaign, "setup" | "world">,
   reply: string,
   faces: KnownFace[] = [],
+  earlier = "",
 ): string {
   const scene = stripLedger(splitSuggestions(reply).story);
   const people = namedIn(world.characters, scene)
@@ -49,6 +62,8 @@ export function sceneForPainter(
     `Place: ${[world.location, setup.setting].filter(Boolean).join(". ")}`,
     people.length ? `How the people look:\n${people.join("\n")}` : "",
     `What happens:\n${scene}`,
+    earlier &&
+      `What came just before. Do not paint this. Use it only to know what people are wearing and what the place looks like, unless that has changed since:\n${earlier}`,
   ]
     .filter(Boolean)
     .join("\n\n");

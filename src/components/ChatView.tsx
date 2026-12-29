@@ -6,7 +6,8 @@ import { playTurn, compressAndUpdate, describePicture, fillCharacters, paintScen
 import { nextCardBatch, promptMessages, shouldRecord, unrecordedMessages } from "@/lib/memory";
 import { branch, branchTitle, rereadCost } from "@/lib/branches";
 import { correctionsSince } from "@/lib/edits";
-import { facesForPainter, sceneForPainter } from "@/lib/illustration";
+import { facesOnly } from "@/lib/face-only";
+import { facesForPainter, justBefore, sceneForPainter } from "@/lib/illustration";
 import { withOocRulings } from "@/lib/ooc";
 import { lastActionIndex, undoLastAction, withCheckpoint, withoutLastReply } from "@/lib/undo";
 import { contentForAI, earlierPictureNotes, picturesToDescribe } from "@/lib/picture-notes";
@@ -50,6 +51,8 @@ interface Illustration {
   image?: string;
   /** Painted by the second model, after the first declined. */
   second?: boolean;
+  /** A milder version, because both models declined the scene as written. */
+  milder?: boolean;
   /** Whose portraits the painter was given. */
   faces?: string[];
   loading: boolean;
@@ -333,8 +336,13 @@ export function ChatView({ campaign, onUpdate, onChange, busy: loading, onBusy, 
     show({ loading: true, error: undefined });
     try {
       const present = campaignRef.current.messages.find((m) => m.id === id)?.present;
-      const faces = facesForPainter(campaignRef.current, { content, present });
-      const scene = sceneForPainter(campaignRef.current, content, faces);
+      const faces = await facesOnly(facesForPainter(campaignRef.current, { content, present }));
+      const scene = sceneForPainter(
+        campaignRef.current,
+        content,
+        faces,
+        justBefore(campaignRef.current.messages, id),
+      );
       const painting = await runPaint({ data: { scene, faces } });
       show({ ...painting, faces: faces.map((f) => f.name), loading: false });
     } catch (e) {
@@ -553,6 +561,11 @@ const MessageItem = memo(function MessageItem({
         <img src={illustration.image} alt="Illustration of this scene" className="mt-4 block w-full max-w-3xl rounded border border-gold/30" />
       )}
       {illustration?.image && <PaintedWith names={illustration.faces} />}
+      {illustration?.image && illustration.milder && (
+        <p className="mt-2 text-xs text-muted-foreground">
+          The image models declined this scene as it is written, so this is a milder version of it.
+        </p>
+      )}
       {illustration?.second && (
         <p className="mt-2 text-xs text-muted-foreground">
           The first image model could not paint this scene, so a second one did. That costs about as much as four turns.
