@@ -57,10 +57,12 @@ describe("Dutch narration", () => {
   const maarten = online("Maarten", "Netherlands", "nl-NL");
   const all = [arnaud, maarten, fenna, colette, ava, dena];
 
-  it("offers the female voices only, apart from the English ones", () => {
-    assert.deepEqual(femaleVoices(all, "nl"), [dena, colette, fenna]);
+  it("offers the Dutch female voices first, then the multilingual ones", () => {
+    assert.deepEqual(femaleVoices([aria, zira, ...all], "nl"), [dena, colette, fenna, ava]);
     assert.deepEqual(femaleVoices(all), [ava]);
-    assert.equal(selectFemaleVoice([arnaud, maarten, ava], null, "nl"), undefined);
+    assert.equal(selectFemaleVoice([arnaud, maarten, aria], null, "nl"), undefined);
+    assert.equal(selectFemaleVoice(all, ava.name, "nl"), ava);
+    assert.equal(selectFemaleVoice(all, null, "nl"), dena);
     assert.equal(selectFemaleVoice(all, fenna.name, "nl"), fenna);
     assert.equal(voiceLabel(dena), "Dena (Belgium)");
   });

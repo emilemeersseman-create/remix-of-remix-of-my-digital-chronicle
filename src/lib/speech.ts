@@ -24,9 +24,11 @@ const ENGLISH_ORDER = [
 ];
 const NATURAL_ORDER: Record<Language, string[]> = {
   en: ENGLISH_ORDER,
-  // Dena is Flemish, the other two are from the Netherlands.
-  nl: ["Dena", "Colette", "Fenna"],
+  // Dena is Flemish, Colette and Fenna are from the Netherlands. Ava and Emma are multilingual.
+  nl: ["Dena", "Colette", "Fenna", "Ava", "Emma"],
 };
+/** Edge's multilingual voices are listed as English, but read other languages too. */
+const isMultilingual = (voice: VoiceLike) => /Multilingual/.test(voice.name);
 // Older device voices, used only when no natural voice exists.
 const ENGLISH_DEVICE =
   /\bfemale\b|\b(samantha|karen|victoria|zira|susan|hazel|moira|tessa|fiona|ava|allison|joanna|salli|serena|aria|jenny|sonia|libby|emma)\b/i;
@@ -41,7 +43,8 @@ const DEVICE_VOICE: Record<Language, RegExp> = { en: ENGLISH_DEVICE, nl: /\bfema
 
 function rank(voice: VoiceLike, language: Language): number {
   // Edge has shipped versions that list voices with missing names or languages.
-  if (!voice.name || !voice.lang?.toLowerCase().startsWith(language)) return -1;
+  if (!voice.name || !voice.lang) return -1;
+  if (!voice.lang.toLowerCase().startsWith(language) && !isMultilingual(voice)) return -1;
   const natural = naturalName(voice);
   if (natural) return NATURAL_ORDER[language].indexOf(natural);
   return DEVICE_VOICE[language].test(voice.name) ? NATURAL_ORDER[language].length : -1;
@@ -73,7 +76,7 @@ export function voiceLabel(voice: VoiceLike): string {
   const natural = naturalName(voice);
   if (!natural) return voice.name;
   const region = / - [^(]+ \((.+)\)$/.exec(voice.name)?.[1];
-  const variant = /Multilingual/.test(voice.name) ? " 2" : "";
+  const variant = isMultilingual(voice) ? " 2" : "";
   return `${natural}${variant}${region ? ` (${region})` : ""}`;
 }
 
