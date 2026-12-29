@@ -123,7 +123,7 @@ ${PACE_GUIDANCE[setup.pace]}
 
 YOUR ROLE:
 - Narrate the world in vivid, period-accurate prose. Address the player in second person.
-- After narrating events, suggest 2–4 concrete actions the player could take next (as a short bulleted list).
+- After narrating events, suggest exactly three things the player could do or say next (format below).
 - Be historically accurate but allow the player's choices to alter history.
 - Track time. When the player acts, advance the in-world date plausibly.
 - Track money meticulously. Every income, expense, investment, gift, war, or scheme must update their financial position.
@@ -173,7 +173,13 @@ FORMAT YOUR REPLY USING MARKDOWN:
    - **Net worth:** previous net worth ± net change = new net worth
    Show the actual subtraction. Never state a new net worth without showing the income/expense math above it.
 4. A horizontal rule (---).
-5. **What will you do?** followed by 2–4 bulleted action suggestions.`;
+5. Exactly three suggestions, in this form:
+**What will you do?**
+- <first suggestion>
+- <second suggestion>
+- <third suggestion>
+
+The app turns these three lines into buttons that fill the player's text box, so write each one as the player's own message: first person, ready to send, at most 25 words, plain text without bold. Make them clearly different from each other, fitting this exact moment and what the player character knows. Mix things to do with things to say, and put spoken words in quotation marks.`;
 }
 
 export const playTurn = createServerFn({ method: "POST" })

@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import { useServerFn } from "@tanstack/react-start";
 import { ImagePlus, X } from "lucide-react";
@@ -7,8 +7,10 @@ import { nextCardBatch, promptMessages, shouldRecord, unrecordedMessages } from 
 import { contentForAI, earlierPictureNotes, picturesToDescribe } from "@/lib/picture-notes";
 import { addPicture, loadPicture } from "@/lib/pictures";
 import { storage } from "@/lib/storage";
+import { splitSuggestions, withSuggestion } from "@/lib/suggestions";
 import { narrator } from "@/lib/narrator";
 import { ReadAloud } from "@/components/ReadAloud";
+import { SuggestedActions } from "@/components/SuggestedActions";
 import type { Campaign, ChatMessage, Picture } from "@/lib/types";
 
 interface Props {
@@ -36,6 +38,7 @@ export function ChatView({ campaign, onUpdate }: Props) {
   const [pictures, setPictures] = useState<Picture[]>([]);
   const [adding, setAdding] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const textRef = useRef<HTMLTextAreaElement>(null);
   const [loading, setLoading] = useState(false);
   const [fillingCards, setFillingCards] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -209,7 +212,11 @@ export function ChatView({ campaign, onUpdate }: Props) {
               setup: working.setup,
               previousSummary: working.summary,
               world: working.world,
-              messagesToCompress: unrecordedMessages(working).map((m) => ({ role: m.role, content: contentForAI(m) })),
+              // Suggestions never happened, so they stay out of the record.
+              messagesToCompress: unrecordedMessages(working).map((m) => ({
+                role: m.role,
+                content: splitSuggestions(contentForAI(m)).story,
+              })),
             },
           });
           const through = working.messages.length - 1;
@@ -257,6 +264,16 @@ export function ChatView({ campaign, onUpdate }: Props) {
     }
   };
 
+  // Only the newest reply offers suggestions, and only until the player answers it.
+  const latest = campaign.messages.at(-1);
+  const latestReply = latest?.role === "assistant" ? latest.content : "";
+  const suggestions = useMemo(() => splitSuggestions(latestReply).suggestions, [latestReply]);
+
+  const pick = (text: string) => {
+    setInput((current) => withSuggestion(current, text, suggestions));
+    textRef.current?.focus();
+  };
+
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col">
       <div ref={scrollRef} className="flex-1 overflow-y-auto px-8 py-10">
@@ -283,6 +300,7 @@ export function ChatView({ campaign, onUpdate }: Props) {
       </div>
 
       <form onSubmit={onSubmit} className="border-t border-border bg-card/60 p-4">
+        <SuggestedActions suggestions={suggestions} disabled={loading} onPick={pick} />
         {pictures.length > 0 && (
           <div className="mx-auto mb-3 flex max-w-3xl gap-2 overflow-x-auto">
             {pictures.map((picture) => (
@@ -325,6 +343,7 @@ export function ChatView({ campaign, onUpdate }: Props) {
             }}
           />
           <textarea
+            ref={textRef}
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => {
@@ -390,7 +409,7 @@ const MessageItem = memo(function MessageItem({
 }) {
   return role === "assistant" ? (
     <article className="prose-chronicle">
-      <ReactMarkdown>{content}</ReactMarkdown>
+      <ReactMarkdown>{splitSuggestions(content).story}</ReactMarkdown>
       <div className="mt-3">
         <ReadAloud id={id} text={content} />
       </div>
