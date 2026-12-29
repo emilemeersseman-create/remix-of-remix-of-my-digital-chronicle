@@ -378,7 +378,76 @@ const LAYERS: Record<Layer, (t: Tools) => Playing["plan"]> = {
         puff(t, at + later, "lowpass", 260, 2, 0.006, 0.11, loud, later < 0.5 ? -0.2 : 0.2);
     });
   },
+  clubBeat(t) {
+    // Slow and heavy, as if through a wall: a deep drum, a bass line and a little of the cymbals.
+    const beat = 60 / 98;
+    const wall = { ...t, out: filter(t.ctx, "lowpass", 650, 0.5, t.out) };
+    const line = [55, 55, 65.4, 55, 49, 49, 58.3, 49];
+    return rhythm(beat / 2, (at, n) => {
+      const step = n % 32;
+      if (n % 2 === 0) tone(wall, at, 120, 44, 0.004, 0.26, 0.55, 0);
+      else puff(t, at, "highpass", 6000, 0.5, 0.002, 0.05, 0.008, 0.2);
+      if (n % 8 === 4) puff(wall, at, "bandpass", 380, 0.8, 0.003, 0.16, 0.35, 0);
+      if (step % 4 !== 0) note(wall, at, line[Math.floor(step / 4)], "sawtooth", 0.02, beat * 0.55, 0.2, 0);
+      if (step % 16 === 0)
+        for (const [i, ratio] of [4, 4.76, 6].entries())
+          note(wall, at, line[Math.floor(step / 4)] * ratio, "sawtooth", 0.5, beat * 7, 0.035, i * 0.5 - 0.5);
+    });
+  },
+  slowMusic(t) {
+    // Late-night music: soft electric piano, a deep bass, brushes, and now and then a few low notes on top.
+    const beat = 60 / 58;
+    const chords = [
+      { bass: 55, notes: [220, 261.6, 329.6, 392, 493.9] },
+      { bass: 73.4, notes: [220, 261.6, 349.2, 329.6 * 2] },
+      { bass: 43.65, notes: [207.7, 261.6, 311.1, 392] },
+      { bass: 41.2, notes: [207.7, 293.7, 349.2, 493.9] },
+    ];
+    const lead = [440, 392, 329.6, 293.7, 261.6, 329.6];
+    const warm = { ...t, out: filter(t.ctx, "lowpass", 1500, 0.4, t.out) };
+    return rhythm(beat / 2, (at, n) => {
+      const step = n % 8;
+      const { bass, notes } = chords[Math.floor(n / 8) % chords.length];
+      if (step === 0 || step === 5)
+        for (const [i, pitch] of notes.entries()) {
+          const when = at + i * 0.035;
+          const loud = (step === 0 ? 0.085 : 0.045) * (0.85 + 0.3 * t.random());
+          note(warm, when, pitch, "sine", 0.02, beat * (step === 0 ? 3.4 : 1.8), loud, i * 0.3 - 0.6);
+          note(warm, when, pitch * 2, "sine", 0.01, beat, loud * 0.2, 0.6 - i * 0.3);
+        }
+      if (step === 0 || step === 3 || step === 4)
+        note(warm, at, step === 3 ? bass * 1.5 : bass, "triangle", 0.03, beat * 1.5, step === 3 ? 0.07 : 0.13, 0);
+      if (step % 2 === 0) puff(t, at, "bandpass", 3200, 0.6, 0.12, 0.3, step % 4 === 2 ? 0.022 : 0.01, 0.3);
+      if (n % 32 >= 18 && n % 32 < 30 && step % 2 === 0)
+        note(warm, at + 0.05 * t.random(), lead[((n % 32) - 18) >> 1], "triangle", 0.18, beat * 1.4, 0.09, -0.15);
+    });
+  },
+  heartbeat(t) {
+    return rhythm(60 / 58, (at) => {
+      tone(t, at, 68, 42, 0.012, 0.16, 0.3, 0);
+      tone(t, at + 0.3, 58, 38, 0.012, 0.13, 0.2, 0);
+    });
+  },
+  sheets(t) {
+    // Fabric that slides: two or three soft strokes.
+    return nowAndThen(t.random, 0.16, (at) => {
+      const side = t.random() * 0.8 - 0.4;
+      const count = 2 + Math.floor(t.random() * 2);
+      for (let i = 0; i < count; i++)
+        puffLong(t, at + i * (0.4 + t.random() * 0.3), 1500 + t.random() * 1500, 0.2, 0.45, 0.035 + t.random() * 0.025, side + i * 0.1);
+    });
+  },
 };
+
+/** A held note of an instrument. */
+function note(t: Tools, at: number, pitch: number, type: OscillatorType, attack: number, decay: number, loud: number, side: number) {
+  const o = t.ctx.createOscillator();
+  o.type = type;
+  o.frequency.value = pitch;
+  o.connect(envelope(t, at, attack, decay, loud, side));
+  o.start(at);
+  o.stop(at + attack + decay + 0.05);
+}
 
 /** A longer, softer rush of noise. */
 function puffLong(t: Tools, at: number, frequency: number, attack: number, decay: number, loud: number, side: number) {
@@ -403,6 +472,8 @@ const LEVELS: Partial<Record<Layer, number>> = {
   train: 0.7,
   waves: 0.75,
   fire: 0.8,
+  clubBeat: 0.8,
+  sheets: 4,
 };
 
 export function startLayer(

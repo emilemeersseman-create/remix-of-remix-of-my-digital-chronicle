@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { moodOf } from "./mood";
 import { lightFilter, paintedPlace, placeKey } from "./places";
+import { sceneOf } from "./scene";
 import { soundscapeOf } from "./soundscape";
 
 test("the mood follows the words on the card", () => {
@@ -39,4 +40,25 @@ test("the sounds fit the place, the hour and the weather", () => {
   expect(soundscapeOf({ ...base, where: "Woods", place: "forest", light: "night" }).crickets).toBeGreaterThan(0);
   expect(soundscapeOf({ ...base, where: "Docks", place: "harbour", weather: "rain" }).rain).toBeGreaterThan(0);
   expect(soundscapeOf({ ...base, where: "Train carriage" })).toEqual({ train: 0.8 });
+});
+test("clubs get music, and a love scene turns the rest down", () => {
+  const club = { where: "The Velvet Strip Club, Soho", place: "indoors", light: "night", weather: "clear", modern: true } as const;
+  expect(soundscapeOf(club).clubBeat).toBeGreaterThan(0);
+  expect(soundscapeOf({ ...club, where: "Cabaret", modern: false }).slowMusic).toBeGreaterThan(0);
+  expect(soundscapeOf({ ...club, where: "Golf club" }).clubBeat).toBeUndefined();
+  const bedroom = { ...club, where: "Bedroom" };
+  expect(soundscapeOf(bedroom).slowMusic).toBeUndefined();
+  const love = soundscapeOf({ ...bedroom, intimate: true });
+  expect(Object.keys(love).sort()).toEqual(["heartbeat", "room", "sheets", "slowMusic", "traffic"]);
+  expect(love.traffic!).toBeLessThan(soundscapeOf(bedroom).traffic!);
+});
+test("a love scene is recognised by several words, and never with violence or children", () => {
+  const at = (content: string) =>
+    sceneOf({ setup: { setting: "Nightclub", era: "Present day" }, world: {}, messages: [{ role: "assistant", content }] } as never);
+  expect(at("She kisses you slowly and pulls you onto the bed, her lips warm.").intimate).toBe(true);
+  expect(at("Ze kust je, streelt je rug en trekt je tussen de lakens.").intimate).toBe(true);
+  expect(at("A painting of a naked woman hangs above the bar.").intimate).toBe(false);
+  expect(at("Blood on the sheets of the bed; her lips are blue, naked fear.").intimate).toBe(false);
+  expect(at("The child gets a kiss and goes to bed under warm sheets.").intimate).toBe(false);
+  expect(at("Music.").place).toBe("indoors");
 });

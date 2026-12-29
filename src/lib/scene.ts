@@ -17,6 +17,8 @@ export interface Scene {
   /** From about 1950 on. */
   modern: boolean;
   weather: Weather;
+  /** A love scene is going on. */
+  intimate?: boolean;
 }
 
 const any = (words: string) => new RegExp(`\\b(?:${words})\\b`, "i");
@@ -25,7 +27,7 @@ const OUTSIDE = any(
   "outside|streets?|squares?|markets?|alleys?|lanes?|avenue|boulevard|courtyard|gardens?|parks?|bridge|rooftops?|sidewalk|pavement",
 );
 const INDOORS = any(
-  "inside|indoors|\\w*rooms?|kitchen|offices?|parlou?r|study|library|tavern|inn|pub|bar|caf[eé]|diner|restaurant|shop|store|bakery|pharmacy|clinic|hospital|house|home|apartment|flat|cottage|cabin|villa|mansion|manor|palace|castle|hall|lobby|hotel|church|chapel|cathedral|temple|school|university|theatre|theater|bank|factory|mill|workshop|warehouse|stables?|cellars?|basement|attic|prison|cell|court|station|train|carriage|car|taxi|bus|elevator|corridor|gym|club|casino|laundromat|laundry",
+  "inside|indoors|\\w*rooms?|kitchen|offices?|parlou?r|study|library|tavern|inn|pub|bar|caf[eé]|diner|restaurant|shop|store|bakery|pharmacy|clinic|hospital|house|home|apartment|flat|cottage|cabin|villa|mansion|manor|palace|castle|hall|lobby|hotel|church|chapel|cathedral|temple|school|university|theatre|theater|bank|factory|mill|workshop|warehouse|stables?|cellars?|basement|attic|prison|cell|court|station|train|carriage|car|taxi|bus|elevator|corridor|gym|(?:strip ?|night)?clubs?|nachtclub|cabaret|brothel|bordello|bordeel|disco|discotheque|discotheek|casino|laundromat|laundry",
 );
 // The first that fits wins.
 const PLACES: [Place, RegExp][] = [
@@ -169,7 +171,19 @@ export function sceneOf({
     place: readPlace(where, modern),
     light: readLight(clock) ?? readLight(date) ?? firstOf(lightInStory) ?? "day",
     weather: firstOf(readWeather) ?? "clear",
+    intimate: isIntimate(stories[0] ?? ""),
   };
+}
+
+const LOVE =
+  /\b(kiss(?:es|ed|ing)?|caress\w*|embrac\w*|naked|undress\w*|unbutton\w*|unzip\w*|bed|sheets|mak(?:e|es|ing) love|made love|sex|moan\w*|arous\w*|desire|seduc\w*|straddl\w*|bare skin|lips|thighs?|kus(?:t|te|ten|sen)?|zoen\w*|streel\w*|omhels\w*|naakte?|uitgekleed|lakens|vrijen|vrijt|seks|kreun\w*|verlangen|verlei\w*|lippen|dijen)\b/gi;
+const NOT_LOVE =
+  /\b(rap(?:e|ed|ist)|assault\w*|forc(?:es|ed) (?:him|her|them|you)|scream\w*|corpse|wound\w*|blood\w*|child(?:ren)?|bo(?:y|ys)|girls?|teen\w*|verkracht\w*|aanrand\w*|schreeuw\w*|lijk|gewond\w*|bloed\w*|kind(?:eren)?|jongens?|meisjes?)\b/i;
+
+/** One such word says little; three different ones in a reply do. */
+function isIntimate(story: string): boolean {
+  if (NOT_LOVE.test(story)) return false;
+  return new Set((story.match(LOVE) ?? []).map((w) => w.toLowerCase().slice(0, 4))).size >= 3;
 }
 
 /** Greetings and habits don't tell the time, so in the story only clear phrases count. */

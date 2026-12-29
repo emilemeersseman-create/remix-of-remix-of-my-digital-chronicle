@@ -21,7 +21,11 @@ export type Layer =
   | "clock"
   | "pages"
   | "room"
-  | "train";
+  | "train"
+  | "clubBeat"
+  | "slowMusic"
+  | "heartbeat"
+  | "sheets";
 
 export type Soundscape = Partial<Record<Layer, number>>;
 
@@ -32,11 +36,32 @@ const COMPANY = any(
 const BOOKS = any(
   "study|library|office|archive|bookshop|school|university|bank|chancery|kantoor|bibliotheek|counting house|scriptorium",
 );
+const NIGHTLIFE = any(
+  "strip ?clubs?|night ?clubs?|nachtclub|disco|discotheque|discotheek|dance floor|go-go bar|lap dance|peep ?show|cabaret|burlesque|brothel|bordello|bordeel",
+);
+/** Clubs of another kind. */
+const QUIET_CLUB = any(
+  "(?:golf|tennis|country|book|chess|yacht|rowing|sports?|football|gentlem[ae]n['’]?s|social|bridge) club",
+);
 const TRAIN = any("train|carriage|railway car|compartment|tram|subway|metro|trein");
 const SHIP = any("ships?|boat|deck|cabin|aboard|schip");
 
-/** What can be heard where the story is. */
-export function soundscapeOf(scene: Pick<Scene, "where" | "place" | "light" | "weather" | "modern">): Soundscape {
+type Heard = Pick<Scene, "where" | "place" | "light" | "weather" | "modern" | "intimate">;
+
+/** What can be heard where the story is, and in a love scene mostly the music. */
+export function soundscapeOf(scene: Heard): Soundscape {
+  const s = soundsOfPlace(scene);
+  if (!scene.intimate) return s;
+  for (const layer of Object.keys(s) as Layer[]) s[layer]! *= 0.3;
+  delete s.clock;
+  delete s.pages;
+  s.slowMusic = 0.8;
+  s.heartbeat = 0.5;
+  if (scene.place === "indoors") s.sheets = 0.5;
+  return s;
+}
+
+function soundsOfPlace(scene: Heard): Soundscape {
   const { where, place, light, weather, modern } = scene;
   const dark = light === "night" || light === "evening";
   const wet = weather === "rain";
@@ -49,6 +74,13 @@ export function soundscapeOf(scene: Pick<Scene, "where" | "place" | "light" | "w
   }
   if (place === "indoors") {
     s.room = 0.35;
+    if (NIGHTLIFE.test(where) || (modern && /\bclub\b/i.test(where) && !QUIET_CLUB.test(where))) {
+      // Electronic music needs a modern club; before that a slow band plays.
+      s[modern ? "clubBeat" : "slowMusic"] = modern ? 0.8 : 0.6;
+      s.voices = 0.45;
+      s.clinks = 0.4;
+      return s;
+    }
     if (COMPANY.test(where)) {
       s.voices = 0.55;
       s.clinks = 0.45;

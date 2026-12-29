@@ -5,10 +5,10 @@ import { soundscapeOf } from "@/lib/soundscape";
 
 /** Plays the soft sounds of the place the story is in, for as long as it is on screen. */
 export function SoundOfPlace({ scene }: { scene: Scene }) {
-  const { where, place, light, weather, modern } = scene;
+  const { where, place, light, weather, modern, intimate } = scene;
   const sounds = useMemo(
-    () => soundscapeOf({ where, place, light, weather, modern }),
-    [where, place, light, weather, modern],
+    () => soundscapeOf({ where, place, light, weather, modern, intimate }),
+    [where, place, light, weather, modern, intimate],
   );
   useEffect(() => ambience.follow(sounds), [sounds]);
   useEffect(() => () => ambience.follow({}), []);
