@@ -11,6 +11,9 @@ import { withOocRulings } from "@/lib/ooc";
 import { lastActionIndex, undoLastAction, withCheckpoint, withoutLastReply } from "@/lib/undo";
 import { contentForAI, earlierPictureNotes, picturesToDescribe } from "@/lib/picture-notes";
 import { addPicture, loadPicture } from "@/lib/pictures";
+import { pastedPictures } from "@/lib/pasted";
+import { openingAction, withDescriptions } from "@/lib/new-campaign";
+import { begin } from "@/lib/ready-made";
 import { presentNow, splitPresent, withWitnesses } from "@/lib/witnesses";
 import { storage } from "@/lib/storage";
 import { splitSuggestions, withSuggestion } from "@/lib/suggestions";
@@ -19,8 +22,9 @@ import { ReadAloud } from "@/components/ReadAloud";
 import { SuggestedActions } from "@/components/SuggestedActions";
 import { BranchButton, type Branching } from "@/components/BranchButton";
 import { TurnActions } from "@/components/TurnActions";
+import { PictureAttachment, PictureView } from "@/components/PictureAttachment";
 import { Button } from "@/components/ui/button";
-import type { Campaign, ChatMessage, Picture } from "@/lib/types";
+import { pictureKey, type Campaign, type ChatMessage, type Picture } from "@/lib/types";
 
 interface Props {
   campaign: Campaign;
@@ -43,22 +47,10 @@ interface Illustration {
   error?: string;
 }
 
-const OPENING = "Begin the chronicle. Set the scene of where I am, what I have, and what I am about to do.";
-
 /** The server accepts this many pictures per action; any others arrive as descriptions. */
 const MAX_IMAGES = 6;
 const PICTURE_MISSED =
   "The Chronicler could not fully read your picture, so it may be missing from this reply or from later ones. It will be tried again on your next action.";
-
-function withDescriptions(c: Campaign, described: Map<string, string>): Campaign {
-  if (described.size === 0) return c;
-  const update = (p: Picture): Picture =>
-    described.has(p.id) ? { ...p, description: described.get(p.id) } : p;
-  return {
-    ...c,
-    messages: c.messages.map((m) => (m.pictures?.length ? { ...m, pictures: m.pictures.map(update) } : m)),
-  };
-}
 
 export function ChatView({ campaign, onUpdate, busy: loading, onBusy, onBranch, offered, onOfferTaken }: Props) {
   const [input, setInput] = useState("");
@@ -132,25 +124,32 @@ export function ChatView({ campaign, onUpdate, busy: loading, onBusy, onBranch, 
    * yet into words. A picture that fails is skipped and tried again next turn.
    */
   async function lookAtPictures(c: Campaign, fresh: Picture[]) {
-    const images: string[] = [];
+    const seen: { picture: Picture; image: string }[] = [];
     const described = new Map<string, string>();
     let missed = false;
-    const all = c.messages.flatMap((m) => m.pictures ?? []);
+    const all = [...(c.setup.pictures ?? []), ...c.messages.flatMap((m) => m.pictures ?? [])];
     await Promise.all(
       picturesToDescribe(all, fresh).map(async (picture) => {
         const isFresh = fresh.includes(picture);
         try {
           const image = await loadPicture(picture);
-          if (isFresh) images.push(image);
+          if (isFresh) seen.push({ picture, image });
           const { description } = await runDescribe({ data: { image } });
-          described.set(picture.id, description);
+          described.set(pictureKey(picture), description);
         } catch (e) {
           console.error("picture could not be read (will retry next turn):", e);
           if (isFresh) missed = true;
         }
       }),
     );
-    return { campaign: withDescriptions(c, described), images: images.slice(0, MAX_IMAGES), missed };
+    // In the order the player added them, because the opening names them in that order.
+    const sent = seen.sort((a, b) => fresh.indexOf(a.picture) - fresh.indexOf(b.picture)).slice(0, MAX_IMAGES);
+    return {
+      campaign: withDescriptions(c, described),
+      images: sent.map((s) => s.image),
+      shown: sent.map((s) => s.picture),
+      missed,
+    };
   }
 
   /** Give a campaign from before character cards its cards, once, from its saved messages. */
@@ -184,7 +183,7 @@ export function ChatView({ campaign, onUpdate, busy: loading, onBusy, onBranch, 
 
     try {
       const isOpener = working.messages.length === 0;
-      const seen = await lookAtPictures(working, working.messages.at(-1)?.pictures ?? []);
+      const seen = await lookAtPictures(working, (isOpener ? working.setup.pictures : working.messages.at(-1)?.pictures) ?? []);
       if (seen.campaign !== working) {
         working = seen.campaign;
         if (!previous) working = persist(working);
@@ -202,9 +201,9 @@ export function ChatView({ campaign, onUpdate, busy: loading, onBusy, onBranch, 
             // The newest action goes separately, as userMessage.
             recentMessages: sent.slice(0, -1).map((m) => ({ role: m.role, content: withWitnesses(splitSuggestions(contentForAI(m)).story, m) })),
             present: presentNow(working.messages),
-            userMessage: isOpener ? OPENING : contentForAI(sent[sent.length - 1]),
+            userMessage: isOpener ? openingAction(working, begin, seen.shown) : contentForAI(sent[sent.length - 1]),
             images: seen.images,
-            pictureNotes: earlierPictureNotes(working.messages, firstSent),
+            pictureNotes: earlierPictureNotes(working.messages, firstSent, working.setup.pictures),
             rulings: (working.rulings ?? []).map((r) => r.text),
             corrections: correctionsSince(working, firstSent),
           },
@@ -396,6 +395,11 @@ export function ChatView({ campaign, onUpdate, busy: loading, onBusy, onBranch, 
     <div className="flex h-full min-h-0 flex-1 flex-col">
       <div ref={scrollRef} className="flex-1 overflow-y-auto px-8 py-10">
         <div className="mx-auto max-w-3xl space-y-8">
+          {(campaign.setup.pictures?.length ?? 0) > 0 && (
+            <div className="flex flex-wrap gap-3">
+              {campaign.setup.pictures?.map((picture) => <PictureAttachment key={picture.id} compact picture={picture} />)}
+            </div>
+          )}
           {campaign.messages.length === 0 && !loading && (
             <div className="text-center font-serif italic text-muted-foreground">
               The ink is wet. The chronicle waits.
@@ -470,13 +474,14 @@ export function ChatView({ campaign, onUpdate, busy: loading, onBusy, onBranch, 
             ref={textRef}
             value={input}
             onChange={(e) => setInput(e.target.value)}
+            onPaste={(e) => void onFiles(pastedPictures(e))}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.shiftKey) {
                 e.preventDefault();
                 onSubmit(e as unknown as React.FormEvent);
               }
             }}
-            placeholder="What do you do?"
+            placeholder="What do you do? You can also paste a picture."
             rows={2}
             disabled={loading}
             className="flex-1 resize-none rounded border border-border bg-input px-4 py-3 font-serif text-base text-foreground placeholder:text-muted-foreground/60 focus:border-gold focus:outline-none disabled:opacity-50"
@@ -493,29 +498,6 @@ export function ChatView({ campaign, onUpdate, busy: loading, onBusy, onBranch, 
           Enter to act · Shift+Enter for a new line · (OOC: ...) to instruct the AI
         </div>
       </form>
-    </div>
-  );
-}
-
-function PictureView({ picture, className }: { picture: Picture; className: string }) {
-  const [src, setSrc] = useState<string>();
-  const [missing, setMissing] = useState(false);
-  useEffect(() => {
-    let active = true;
-    loadPicture(picture).then(
-      (url) => active && setSrc(url),
-      () => active && setMissing(true),
-    );
-    return () => {
-      active = false;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [picture.id]);
-  return src ? (
-    <img src={src} alt={picture.name} className={`rounded border border-gold/30 ${className}`} />
-  ) : (
-    <div className="p-2 text-xs text-muted-foreground">
-      {missing ? "This picture is not saved in this browser." : "Loading picture…"}
     </div>
   );
 }

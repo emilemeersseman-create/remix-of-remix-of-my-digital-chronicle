@@ -186,7 +186,7 @@ export function describeCharacters(cards: Character[], named: number[], maxFull 
   const rest = cards.filter((_, i) => !full.includes(i)).reverse();
   return [
     ...full.map((i) => fullCard(cards[i], !inScene || inScene.includes(cards[i].name))),
-    rest.length ? `### Others the player has met\n${rest.slice(0, MAX_LINES).map(shortCard).join("\n")}` : "",
+    rest.length ? `### Others in the story\n${rest.slice(0, MAX_LINES).map(shortCard).join("\n")}` : "",
     rest.length > MAX_LINES ? `Also met long ago: ${rest.slice(MAX_LINES).map((c) => c.name).join(", ")}` : "",
   ]
     .filter(Boolean)

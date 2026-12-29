@@ -1,3 +1,5 @@
+import type { CampaignForm } from "./new-campaign";
+
 export type Role = "user" | "assistant" | "system";
 
 export type Pace = "destitute" | "glacial" | "grounded" | "brisk" | "legendary";
@@ -29,7 +31,14 @@ export interface Picture {
   name: string;
   /** What the AI saw in the picture, so later turns still know it. */
   description?: string;
+  /** For a picture from the "new campaign" page: what it is about. */
+  about?: string;
+  /** The entry that takes over the description, so it is only sent when that entry is. */
+  target?: { list: "characters" | "matters" | "leverage"; key: string };
 }
+
+/** What tells one picture from another. */
+export const pictureKey = (p: Picture): string => p.id;
 
 export interface ChatMessage {
   id: string;
@@ -159,7 +168,16 @@ export interface Campaign {
     setting: string;
     tone: string;
     pace: Pace;
+    pictures?: Picture[];
+    /** What the player asked for in the first scene. */
+    scene?: string;
+    /** For a campaign in the world of an earlier one: what happened there. */
+    past?: string;
   };
+  /** The "new campaign" page as it was filled in, to start from again. */
+  form?: CampaignForm;
+  /** The record at the very start, before any message. */
+  origin?: WorldState;
   createdAt: number;
   updatedAt: number;
   messages: ChatMessage[];

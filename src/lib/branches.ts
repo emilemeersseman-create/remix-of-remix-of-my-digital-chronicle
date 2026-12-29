@@ -17,7 +17,7 @@ function campaignAt(c: Campaign, length: number): { at: Campaign; reread: boolea
       summary: "",
       summarizedThrough: -1,
       charactersThrough: undefined,
-      world: emptyWorld(),
+      world: c.origin ?? emptyWorld(),
       corrections: c.corrections?.filter((k) => k.at <= length),
       checkpoints: undefined,
     },

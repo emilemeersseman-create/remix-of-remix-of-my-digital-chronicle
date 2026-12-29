@@ -10,7 +10,8 @@ import {
   mergeLeverage,
   mergeMatters,
 } from "./dealings";
-import { logUsage, withLowEffort, withTurnNotes } from "./gateway";
+import { GATEWAY_URL, STORY_MODEL, logUsage, withLowEffort, withTurnNotes } from "./gateway";
+import { openBoxesRule, pastSection, withOpenBoxes } from "./setup-text";
 import { forget } from "./edits";
 import { playerWord, splitAnswer, withOocReminder } from "./ooc";
 import { PRESENT_FORMAT, WITNESS_RULES, sceneFor } from "./witnesses";
@@ -86,13 +87,17 @@ const messageSchema = z.object({
   content: z.string(),
 });
 
-const setupSchema = z.object({
-  persona: z.string(),
-  era: z.string(),
-  setting: z.string(),
-  tone: z.string(),
-  pace: z.enum(["destitute", "glacial", "grounded", "brisk", "legendary"]).default("grounded"),
-});
+const setupSchema = z
+  .object({
+    persona: z.string(),
+    era: z.string(),
+    setting: z.string(),
+    tone: z.string(),
+    pace: z.enum(["destitute", "glacial", "grounded", "brisk", "legendary"]).default("grounded"),
+    /** What happened in the world this campaign continues in. */
+    past: z.string().optional(),
+  })
+  .transform(withOpenBoxes);
 
 const imageSchema = z.string().startsWith("data:image/").max(3_000_000);
 
@@ -125,8 +130,6 @@ const summarizeInputSchema = z.object({
   ...playerWordSchema,
 });
 
-const GATEWAY_URL = "https://ai.gateway.lovable.dev/v1/chat/completions";
-const MODEL = "google/gemini-3-flash-preview";
 
 function fmtLedger(entries: { label: string; value: string }[]) {
   return entries.map((a) => `${a.label}: ${a.value}`).join("; ") || "none recorded";
@@ -203,7 +206,7 @@ ${PRESENT_FORMAT}
 
 THE NEWEST MESSAGE starts with notes from the app: cards of the people in the scene, open matters, secrets and favours, and the player's word, which outranks everything here. They are for you alone. The player's own message follows them.
 
-PERSISTENT WORLD STATE (canonical — treat as truth, do not contradict; it can lag a few turns behind, so where the latest messages show newer dates, amounts or events, the messages win. Never apply a transaction twice):
+${pastSection(setup.past)}PERSISTENT WORLD STATE (canonical — treat as truth, do not contradict; it can lag a few turns behind, so where the latest messages show newer dates, amounts or events, the messages win. Never apply a transaction twice):
 - In-world date: ${world.currentDate || "(not yet set — establish on first turn)"}
 - Location: ${world.location || "(establish on first turn)"}
 - Currency: ${world.currency || "(set on first turn)"}
@@ -269,7 +272,7 @@ export const playTurn = createServerFn({ method: "POST" })
       fetch(GATEWAY_URL, {
         method: "POST",
         headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ model: MODEL, messages, stream: false, ...extra }),
+        body: JSON.stringify({ model: STORY_MODEL, messages, stream: false, ...extra }),
       }),
     );
 
@@ -428,11 +431,11 @@ export const describePicture = createServerFn({ method: "POST" })
     const key = process.env.LOVABLE_API_KEY;
     if (!key) throw new Error("LOVABLE_API_KEY not configured");
 
-    const res = await fetch(GATEWAY_URL, {
+    const res = await withLowEffort((extra) => fetch(GATEWAY_URL, {
       method: "POST",
       headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
       body: JSON.stringify({
-        model: MODEL,
+        model: STORY_MODEL,
         messages: [
           {
             role: "user",
@@ -445,8 +448,9 @@ export const describePicture = createServerFn({ method: "POST" })
             ],
           },
         ],
+        ...extra,
       }),
-    });
+    }));
     if (!res.ok) throw new Error(`AI gateway error: ${res.status}`);
 
     const json = await res.json();
@@ -477,7 +481,7 @@ export const fillCharacters = createServerFn({ method: "POST" })
       method: "POST",
       headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
       body: JSON.stringify({
-        model: MODEL,
+        model: STORY_MODEL,
         messages: [
           {
             role: "system",
@@ -519,6 +523,9 @@ ${transcript}`,
     return mergePeople(data, readUpdates(raw));
   });
 
+const CONTINUED_RULE = `- This campaign goes on in the world of an earlier one, and the player now plays the character named above. Never make a card for that character. In key facts, cards and entries from before, "you" is the earlier main character. What happened in the earlier campaign is kept elsewhere: leave it out of the new summary.
+`;
+
 export const compressAndUpdate = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => summarizeInputSchema.parse(d))
   .handler(async ({ data }) => {
@@ -549,8 +556,8 @@ ABSOLUTE RULES:
 - The new summary must preserve every meaningful event, name, deal, oath, debt, and unresolved thread from BOTH the previous summary and the new transcript.
 - "(OOC: ...)" in a player message is an instruction from outside the story, never an event. Do not record it as something that happened; make the record match it.
 - The player's rulings and corrections outrank the transcript, the current state and the previous summary. Where they differ, record the player's version, and leave out of the new summary what a ruling removed from the story.
-${dealingsRules(data.world.matters, data.world.leverage, data.previousSummary)}
-- Never invent facts not present in the inputs.`;
+${dealingsRules(data.world.matters, data.world.leverage, data.setup.past ? "" : data.previousSummary)}
+${openBoxesRule(data.setup)}${data.setup.past ? CONTINUED_RULE : ""}- Never invent facts not present in the inputs.`;
 
     const user = `CURRENT WORLD STATE:
 ${JSON.stringify({ ...data.world, characters: undefined, matters: undefined, leverage: undefined })}
@@ -576,7 +583,7 @@ ${transcript}`;
       method: "POST",
       headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
       body: JSON.stringify({
-        model: MODEL,
+        model: STORY_MODEL,
         messages: [
           { role: "system", content: sys },
           { role: "user", content: user },
@@ -663,7 +670,7 @@ RULES:
 - Do not give away secrets that the player character does not know, unless the player asks for them.
 - After the answer, on a new last line, write "STORY NOTE:" and one or two sentences that tell the storyteller what is true from now on, so the player can add it to the story. Write it as a plain instruction or fact that makes sense on its own. If there is nothing to add, write "STORY NOTE: none".
 
-PLAYER'S RULINGS SO FAR:
+${pastSection(data.setup.past)}PLAYER'S RULINGS SO FAR:
 ${data.rulings.map((r) => `- ${r}`).join("\n") || "(none)"}
 
 KEY FACTS:
@@ -685,7 +692,7 @@ ${scene || "(none)"}`;
       method: "POST",
       headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
       body: JSON.stringify({
-        model: MODEL,
+        model: STORY_MODEL,
         messages: [
           { role: "system", content: sys },
           ...data.earlier.flatMap((e) => [

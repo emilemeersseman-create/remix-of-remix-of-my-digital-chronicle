@@ -4,6 +4,7 @@ import { RECENT } from "./undo";
 import { readCharacters } from "./characters";
 import { readLeverage, readMatters } from "./dealings";
 import { createSaves } from "./saves";
+import type { NewCampaign } from "./new-campaign";
 
 const KEY = "chronicle.campaigns.v1";
 const BACKUP = "chronicle.campaigns.backup.v1";
@@ -31,6 +32,7 @@ function readWorld(saved?: WorldState): WorldState {
 
 export function normalize(c: Campaign): Campaign {
   const setup = {
+    ...c.setup,
     persona: c.setup?.persona ?? c.title ?? "Unknown chronicler",
     era: c.setup?.era ?? "Unknown era",
     setting: c.setup?.setting ?? "",
@@ -118,17 +120,15 @@ export function campaignFile(c: Campaign): string {
 
 export const storage = {
   ...saves,
-  create(setup: Campaign["setup"], title: string): Campaign {
+  create(start: NewCampaign): Campaign {
     const c = saves.save({
       id: crypto.randomUUID(),
-      title,
-      setup,
+      ...start,
       createdAt: Date.now(),
       updatedAt: Date.now(),
       messages: [],
       summary: "",
       summarizedThrough: -1,
-      world: emptyWorld(),
     });
     saves.setActive(c.id);
     return c;

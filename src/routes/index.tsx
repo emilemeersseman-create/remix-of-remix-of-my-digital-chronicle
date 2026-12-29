@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { CampaignSetup } from "@/components/CampaignSetup";
+import { SavedChronicles } from "@/components/SavedChronicles";
 import { ChatView } from "@/components/ChatView";
 import { CampaignHeader, type Panel } from "@/components/CampaignHeader";
 import { LedgerPanel } from "@/components/LedgerPanel";
@@ -65,14 +66,24 @@ function Index() {
   if (creatingNew || !campaign) {
     return (
       <CampaignSetup
-        existingCampaigns={all}
+        campaigns={all}
+        onCancel={campaign ? () => setCreatingNew(false) : undefined}
         onStart={(c) => {
           storage.setActive(c.id);
           setCampaign(c);
           setCreatingNew(false);
           refresh();
         }}
-      />
+      >
+        <SavedChronicles
+          campaigns={all}
+          onOpen={(c) => {
+            storage.setActive(c.id);
+            setCampaign(c);
+            setCreatingNew(false);
+          }}
+        />
+      </CampaignSetup>
     );
   }
 

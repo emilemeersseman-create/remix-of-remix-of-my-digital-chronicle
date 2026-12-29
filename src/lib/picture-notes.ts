@@ -27,8 +27,9 @@ export function earlierPictureNotes(
   setupPictures: Picture[] = [],
 ): string[] {
   const fromSetup = setupPictures
-    .filter((p) => p.description)
-    .map((p) => `Chosen for this campaign at the start: ${p.description}`);
+    // A picture of a person or a secret is described on their own entry.
+    .filter((p) => p.description && !p.target)
+    .map((p) => `Chosen at the start${p.about ? `, about ${p.about}` : " for this campaign"}: ${p.description}`);
   const fromChat = messages.slice(0, firstSentIndex).flatMap((m) =>
     (m.pictures ?? [])
       .filter((p) => p.description)

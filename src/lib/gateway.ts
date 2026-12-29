@@ -1,3 +1,6 @@
+export const GATEWAY_URL = "https://ai.gateway.lovable.dev/v1/chat/completions";
+export const STORY_MODEL = "google/gemini-3-flash-preview";
+
 interface Usage {
   prompt_tokens?: number;
   completion_tokens?: number;
