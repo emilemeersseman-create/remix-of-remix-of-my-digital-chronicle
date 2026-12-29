@@ -37,6 +37,7 @@ function personaFrom(card: Character, oldName: string): string {
   return [
     `${card.name}${card.who ? `, ${card.who}` : ""}`,
     card.look,
+    say("Nature", card.nature),
     say("Family", card.family),
     say("Born", card.born),
     say("Wants", card.wants),
@@ -111,6 +112,7 @@ export function worldFor(c: Campaign, playAs: string, givenName: string): { worl
         ...p,
         who: say(p.who),
         look: say(p.look),
+        nature: p.nature && say(p.nature),
         wants: say(p.wants),
         family: p.family && say(p.family),
         lastSeen: say(p.lastSeen),

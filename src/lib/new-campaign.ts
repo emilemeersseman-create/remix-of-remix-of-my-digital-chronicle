@@ -18,6 +18,8 @@ export interface PersonForm {
   /** Who they are, also to the player. */
   who: string;
   look: string;
+  /** Temperament and values. Missing in forms saved before this box existed. */
+  nature?: string;
   /** How they feel about the player, and what the two went through. */
   bond: string;
   /** At the player's side from the first scene on. */
@@ -113,7 +115,7 @@ export const emptyForm = (): CampaignForm => ({
   pictures: {},
 });
 
-export const newPerson = (): PersonForm => ({ id: crypto.randomUUID(), name: "", who: "", look: "", bond: "", along: false });
+export const newPerson = (): PersonForm => ({ id: crypto.randomUUID(), name: "", who: "", look: "", nature: "", bond: "", along: false });
 export const newSecret = (): SecretForm => ({ id: crypto.randomUUID(), kind: "secret", person: "", what: "", knownBy: "" });
 export const newMatter = (): MatterForm => ({ id: crypto.randomUUID(), what: "", who: "", due: "" });
 
@@ -150,6 +152,7 @@ export function readDraft(raw: unknown): Draft {
     name: text(r.name),
     who: text(r.who),
     look: text(r.look),
+    nature: text(r.nature),
     bond: text(r.bond),
     along: r.along === true,
   }));
@@ -199,7 +202,7 @@ function lines(value: string, none: string): LedgerEntry[] {
 /** What someone without a name is called until the story names them. */
 const personName = (p: PersonForm) => p.name.trim() || p.who.trim().slice(0, 60) || "Unnamed companion";
 const isFilled = (form: CampaignForm, p: PersonForm) =>
-  !!(p.name.trim() || p.who.trim() || p.look.trim() || p.bond.trim() || p.along || form.pictures[`person:${p.id}`]?.length);
+  !!(p.name.trim() || p.who.trim() || p.look.trim() || p.nature?.trim() || p.bond.trim() || p.along || form.pictures[`person:${p.id}`]?.length);
 
 /** The record a new campaign starts with, on top of the world it continues in. */
 export function startingWorld(form: CampaignForm, base: WorldState = emptyWorld()): WorldState {
@@ -209,6 +212,7 @@ export function startingWorld(form: CampaignForm, base: WorldState = emptyWorld(
       name: personName(p),
       who: p.who.trim(),
       look: p.look.trim(),
+      nature: p.nature?.trim(),
       standing: p.bond.trim(),
       ...(p.along && { lastSeen: "at the player's side when the story starts" }),
     }));

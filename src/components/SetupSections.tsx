@@ -16,6 +16,7 @@ export function PeopleSection() {
               <TextBox label="Name" value={person.name} onChange={(name) => set({ name })} placeholder="Marta Vogel" />
               <TextBox label="Who they are" rows={2} value={person.who} onChange={(who) => set({ who })} placeholder="Your oldest friend, a nurse who can't say no to you" />
               <TextBox label="Looks and way of speaking" rows={2} value={person.look} onChange={(look) => set({ look })} placeholder="Tall, tired eyes, swears softly" />
+              <TextBox label="Nature" rows={2} value={person.nature ?? ""} onChange={(nature) => set({ nature })} placeholder="Proud, devout, happily married. Can't stand flattery" />
               <TextBox label="How they feel about you, and why" rows={2} value={person.bond} onChange={(bond) => set({ bond })} placeholder="Loyal, but still angry about last winter" />
               <label className="flex items-center gap-2 text-sm text-foreground">
                 <input type="checkbox" checked={person.along} onChange={(e) => set({ along: e.target.checked })} className="accent-gold" />

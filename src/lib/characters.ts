@@ -10,7 +10,7 @@ const LAST_MOMENTS = 15;
 /** Messages that count as the current scene, besides the player's new action. */
 const SCENE_MESSAGES = 4;
 
-const TEXT_FIELDS = ["who", "look", "wants", "standing", "lastSeen", "family", "born", "died"] as const;
+const TEXT_FIELDS = ["who", "look", "nature", "wants", "standing", "lastSeen", "family", "born", "died"] as const;
 const LIST_FIELDS = ["aliases", "history", "knows"] as const;
 
 /** A change to one card. `newName` renames it, for example once a full name is learned. */
@@ -166,6 +166,7 @@ export function fullCard(c: Character, withKnows = true): string {
     ["Died", c.died],
     ["Family", c.family],
     ["Look and voice", c.look],
+    ["Nature", c.nature],
     ["Wants", c.wants],
     ["Standing with the player", c.standing],
     ["History with the player", moments(c.history)],

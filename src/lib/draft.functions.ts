@@ -31,10 +31,11 @@ const formTool = {
               name: text("Full name"),
               who: text("Who they are, also to the player, one sentence"),
               look: text("Looks, manner and way of speaking, one sentence"),
-              bond: text("How they feel about the player and why, a few words"),
+              nature: text("Temperament, what they value and cannot stand, and whether they are married or attached, one sentence. Never just kind or charming"),
+              bond: text("How they feel about the player and why, a few words. Mixed and believable: not all of them are fond of the player, and none is in love unless the idea asks for it"),
               along: { type: "boolean", description: "True only for a companion who is with the player from the first scene" },
             },
-            required: ["name", "who", "look", "bond"],
+            required: ["name", "who", "look", "nature", "bond"],
           },
         },
         secrets: {

@@ -71,6 +71,7 @@ export interface Character {
   aliases: string[];
   who: string;
   look: string; // appearance, manner and way of speaking
+  nature?: string; // temperament, values, attachments; missing until the bookkeeper has filled it in
   wants: string;
   standing: string; // how they feel about the player now
   history: string[]; // moments shared with the player, oldest first

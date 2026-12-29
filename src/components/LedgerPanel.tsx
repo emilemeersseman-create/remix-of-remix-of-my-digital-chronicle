@@ -23,6 +23,7 @@ const CARD: Box[] = [
   { key: "aliases", label: "Also called", kind: "list" },
   { key: "who", label: "Who they are", kind: "text" },
   { key: "look", label: "Look and voice", kind: "text" },
+  { key: "nature", label: "Nature", kind: "text" },
   { key: "wants", label: "Wants", kind: "text" },
   { key: "standing", label: "How they feel about you" },
   { key: "family", label: "Family", kind: "text" },
@@ -380,6 +381,7 @@ function CharacterCard({ character: c }: { character: Character }) {
     ["Died", c.died],
     ["Family", c.family],
     ["Look and voice", c.look],
+    ["Nature", c.nature],
     ["Wants", c.wants],
     ["Last seen", c.lastSeen],
   ];
