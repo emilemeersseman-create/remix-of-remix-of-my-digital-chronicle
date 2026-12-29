@@ -27,6 +27,7 @@ const SPEEDS = [
 export function NarratorMenu() {
   const [open, setOpen] = useState(false);
   const auto = useNarrator((s) => s.auto);
+  const cast = useNarrator((s) => s.cast);
   const rate = useNarrator((s) => s.rate);
   const voice = useNarrator((s) => s.voice);
   const voiceNl = useNarrator((s) => s.voiceNl);
@@ -58,6 +59,18 @@ export function NarratorMenu() {
               }}
             />
             Read new messages automatically
+          </label>
+          <label className="mt-2 flex cursor-pointer items-start gap-2 text-sm text-foreground">
+            <input
+              type="checkbox"
+              className="mt-1"
+              checked={cast}
+              onChange={(e) => {
+                narrator.stop();
+                narrator.configure({ cast: e.target.checked });
+              }}
+            />
+            Characters speak their own lines. Press a face to change that person's voice.
           </label>
 
           <div className="mt-3 flex gap-2" role="group" aria-label="Reading speed">

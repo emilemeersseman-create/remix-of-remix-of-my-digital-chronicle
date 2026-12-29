@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Face } from "@/components/Face";
 import { whyFailed } from "@/lib/ai-errors";
+import { findFace } from "@/lib/face-finder";
 import { backup, useBackup, type SavedNarrator } from "@/lib/backup";
 import {
   narratorOf,
@@ -73,8 +74,12 @@ export function NarratorFaceDialog({ campaign, onChange, onClose }: Props) {
 
   /** Look for the lips in a picture, so it can speak. The player can put them right afterwards. */
   const speakWith = async (kind: "painted" | "photo", image: string) => {
-    const mouth = await runFind({ data: { image } })
-      .then((r) => r.mouth)
+    const mouth = await findFace(image)
+      // Without the face finder, for example when it can't be downloaded, the AI takes a look.
+      .catch((e) => {
+        console.error("the face finder could not be used:", e);
+        return runFind({ data: { image } }).then((r) => r.mouth);
+      })
       .catch((e) => {
         console.error("the lips were not found:", e);
         return null;
@@ -153,7 +158,7 @@ export function NarratorFaceDialog({ campaign, onChange, onClose }: Props) {
   const pictured = face && face.kind !== "drawn" ? face : null;
   const mouth = pictured?.mouth ?? null;
   const move = (change: Partial<Mouth>) =>
-    pictured && mouth && void wear({ ...pictured, mouth: { ...mouth, ...change } });
+    pictured && mouth && void wear({ ...pictured, mouth: { ...mouth, line: undefined, ...change } });
 
   if (chosen)
     return (
@@ -318,8 +323,8 @@ export function NarratorFaceDialog({ campaign, onChange, onClose }: Props) {
 
         <DialogDescription>
           {person
-            ? `${person.name} reads with the same picture as in the story, unless you choose another one here. The story itself is still written the same way. A painted picture costs about as much as two messages, and your own only a small look by the AI to find the lips.`
-            : "Her lips move while she reads. A painted face looks like a photograph, is made up, and costs about as much as two or three messages, once. Your own picture only costs a small look by the AI to find the lips."}{" "}
+            ? `${person.name} reads with the same picture as in the story, unless you choose another one here. The story itself is still written the same way. A painted picture costs about as much as two messages, and your own is free.`
+            : "Her lips move while she reads, and she blinks and looks around. A painted face looks like a photograph, is made up, and costs about as much as two or three messages, once. Your own picture is free."}{" "}
           Use a made-up face, not a real person, that looks straight ahead with a closed mouth.
         </DialogDescription>
 

@@ -220,3 +220,21 @@
   0%, 100% { transform: scale(1.02); }
   50% { transform: scale(1.032) translateY(-0.25%); }
 }
+
+/* Faces: the ring shows the mood, and glows while someone speaks. */
+.face-mood {
+  box-shadow: 0 0 12px -1px color-mix(in oklab, var(--mood) 65%, transparent);
+  transition: border-color 1.2s ease, box-shadow 1.2s ease;
+}
+.face-speaking {
+  --lit: var(--mood, var(--gold-soft));
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--lit) 55%, transparent), 0 0 26px 4px var(--lit);
+  filter: brightness(1.15);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .face-speaking { animation: face-speaking 1.5s ease-in-out infinite; }
+}
+@keyframes face-speaking {
+  0%, 100% { box-shadow: 0 0 0 3px color-mix(in oklab, var(--lit) 55%, transparent), 0 0 18px 2px var(--lit); }
+  50% { box-shadow: 0 0 0 4px color-mix(in oklab, var(--lit) 75%, transparent), 0 0 30px 6px var(--lit); }
+}

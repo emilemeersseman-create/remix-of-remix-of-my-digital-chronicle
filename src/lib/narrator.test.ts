@@ -3,6 +3,7 @@ import { afterEach, expect, test } from "bun:test";
 interface Said {
   text: string;
   voice: string;
+  speaker?: string | null;
 }
 const said: Said[] = [];
 /** What happens to each utterance in turn: an error, silence, or (when used up) normal speech. */
@@ -34,8 +35,8 @@ function next() {
       u.onerror?.({ error: code });
       return;
     }
-    said.push({ text: u.text, voice: u.voice.name });
     u.onstart?.();
+    said.push({ text: u.text, voice: u.voice.name, speaker: narratorState().speaker });
     u.onend?.();
     waiting.shift();
     busy = false;
@@ -105,4 +106,26 @@ test("a browser that blocks sound is not asked again", async () => {
   await read();
   expect(narratorState().error?.text).toContain("blocked");
   expect(said).toHaveLength(0);
+});
+
+test("characters say their own lines, unless that is switched off", async () => {
+  narrator.castWith({
+    roles: (speakers) => speakers.map((s) => ({ name: s.name, gender: "woman" })),
+    fullName: (name) => name,
+  });
+  const text = 'She sighs. "Not again," she says.';
+  const play = async () => {
+    said.length = 0;
+    await narrator.play("m", text, [{ at: 11, name: "Clara" }]);
+    for (let i = 0; i < 200 && narratorState().speakingId; i++) await new Promise((r) => setTimeout(r, 5));
+  };
+  await play();
+  expect(said.map((s) => s.speaker)).toEqual([null, "Clara", null]);
+  expect(said[1].voice).not.toBe(said[0].voice);
+  expect(said[2].voice).toBe(said[0].voice);
+  narrator.configure({ cast: false });
+  await play();
+  expect(said).toHaveLength(1);
+  narrator.configure({ cast: true });
+  narrator.castWith(null);
 });

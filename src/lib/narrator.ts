@@ -1,5 +1,7 @@
 import { useSyncExternalStore } from "react";
+import { castVoices, type Role } from "@/lib/cast";
 import { mouthOpening, type Word } from "@/lib/mouth";
+import { readPieces, signQuotes } from "@/lib/speakers";
 import {
   languageOf,
   selectFemaleVoice,
@@ -10,6 +12,7 @@ import {
   type Gender,
   type Language,
 } from "@/lib/speech";
+import type { Speaker } from "@/lib/types";
 
 // One shared narrator for the whole app, using the browser's own voices.
 // It never calls an AI service, so reading aloud costs no credits.
@@ -22,16 +25,20 @@ export interface NarratorSettings {
   voice: string | null;
   voiceNl: string | null;
   rate: number;
+  /** Characters say their own lines, each in their own voice. */
+  cast: boolean;
 }
 
 interface NarratorState extends NarratorSettings {
   speakingId: string | null;
+  /** The character who is speaking now, or null while the narrator reads. */
+  speaker: string | null;
   error: { id: string; text: string } | null;
   voices: SpeechSynthesisVoice[];
 }
 
-const DEFAULTS: NarratorSettings = { auto: true, voice: null, voiceNl: null, rate: 0.95 };
-const SERVER_STATE: NarratorState = { ...DEFAULTS, speakingId: null, error: null, voices: [] };
+const DEFAULTS: NarratorSettings = { auto: true, voice: null, voiceNl: null, rate: 0.95, cast: true };
+const SERVER_STATE: NarratorState = { ...DEFAULTS, speakingId: null, speaker: null, error: null, voices: [] };
 
 const supported = () => typeof window !== "undefined" && "speechSynthesis" in window;
 
@@ -43,6 +50,7 @@ function loadSettings(): NarratorSettings {
       voice: typeof saved.voice === "string" ? saved.voice : DEFAULTS.voice,
       voiceNl: typeof saved.voiceNl === "string" ? saved.voiceNl : DEFAULTS.voiceNl,
       rate: typeof saved.rate === "number" ? saved.rate : DEFAULTS.rate,
+      cast: typeof saved.cast === "boolean" ? saved.cast : DEFAULTS.cast,
     };
   } catch {
     return DEFAULTS;
@@ -54,6 +62,9 @@ let started = false;
 let run = 0;
 /** Whose voice reads: the narrator is a woman, but a character who narrates may be a man. */
 let gender: Gender = "woman";
+/** Everyone who speaks in the open campaign. */
+let rolesFor: ((newest: Speaker[]) => Role[]) | null = null;
+let nameOf = (name: string) => name;
 /** Waits for a voice that stays silent, or for the next try. */
 let watch: ReturnType<typeof setTimeout> | undefined;
 // Held so the browser doesn't garbage-collect utterances before they finish.
@@ -104,6 +115,14 @@ function helpers(
   return [...new Set([chosen, others[0], offline])].filter((v) => v !== undefined);
 }
 
+/** A piece of the text, with the voices that may read it, best first. */
+interface Part {
+  text: string;
+  voices: SpeechSynthesisVoice[];
+  pitch: number;
+  speaker: string | null;
+}
+
 /** Waiting times before the same voice is tried again. */
 const RETRIES = [250, 1200];
 /** Online voices sometimes never start, and don't report that either. */
@@ -115,14 +134,16 @@ const TOO_QUIET = 10_000;
  * at the last word heard, first with the same voice and then with another.
  */
 function speak(
-  parts: string[],
-  voices: SpeechSynthesisVoice[],
+  parts: Part[],
   current: number,
   fail: (text: string) => void,
 ) {
   let left = parts;
   let failures = 0;
   let round = 0;
+  /** Voices that were given up on. */
+  const lost = new Set<SpeechSynthesisVoice>();
+  const voiceFor = (part: Part) => part.voices.find((v) => !lost.has(v)) ?? part.voices[0];
 
   const begin = () => {
     const mine = ++round;
@@ -137,19 +158,19 @@ function speak(
       silence();
       queue = [];
       window.speechSynthesis.cancel();
-      console.error("reading aloud stopped:", code, voices[0].name);
+      console.error("reading aloud stopped:", code, voiceFor(left[0]).name);
       if (code === "not-allowed")
         return fail(
           "Your browser blocked automatic reading. Press the speaker button to start it.",
         );
-      left = [left[0].slice(heard), ...left.slice(1)];
+      left = [{ ...left[0], text: left[0].text.slice(heard) }, ...left.slice(1)];
       let wait = RETRIES[failures++];
       if (wait === undefined) {
-        if (voices.length === 1)
+        lost.add(voiceFor(left[0]));
+        if (left[0].voices.every((v) => lost.has(v)))
           return fail(
             `The voice stopped (${code}). Check your internet connection and try again, or choose another voice in the Narrator menu.`,
           );
-        voices = voices.slice(1);
         failures = RETRIES.length;
         wait = RETRIES[0];
       }
@@ -161,19 +182,21 @@ function speak(
     };
 
     queue = left.map((part) => {
-      const utterance = new SpeechSynthesisUtterance(part);
-      utterance.voice = voices[0];
-      utterance.lang = voices[0].lang;
+      const utterance = new SpeechSynthesisUtterance(part.text);
+      utterance.voice = voiceFor(part);
+      utterance.lang = utterance.voice.lang;
+      utterance.pitch = part.pitch;
       utterance.rate = state.rate;
       utterance.onstart = () => {
         if (!active()) return;
         clearTimeout(watch);
         soundSince = performance.now();
         word = null;
+        if (state.speaker !== part.speaker) set({ speaker: part.speaker });
       };
       utterance.onboundary = (event) => {
         if (!active() || event.name === "sentence") return;
-        const letters = /^[\p{L}\p{N}'’]+/u.exec(part.slice(event.charIndex))?.[0].length ?? 0;
+        const letters = /^[\p{L}\p{N}'’]+/u.exec(part.text.slice(event.charIndex))?.[0].length ?? 0;
         if (letters) {
           word = { at: performance.now(), letters };
           heard = event.charIndex;
@@ -188,7 +211,7 @@ function speak(
         if (left.length > 0) return listenFor();
         clearTimeout(watch);
         queue = [];
-        set({ speakingId: null });
+        set({ speakingId: null, speaker: null });
       };
       utterance.onerror = (event) => {
         if (event.error !== "interrupted" && event.error !== "canceled") trouble(event.error);
@@ -208,10 +231,10 @@ export const narrator = {
     queue = [];
     silence();
     if (supported()) window.speechSynthesis.cancel();
-    if (state.speakingId) set({ speakingId: null });
+    if (state.speakingId) set({ speakingId: null, speaker: null });
   },
 
-  async play(id: string, markdown: string) {
+  async play(id: string, markdown: string, speakers: Speaker[] = []) {
     start();
     if (!supported()) {
       set({ error: { id, text: "Read-aloud is not supported by this browser." } });
@@ -231,7 +254,7 @@ export const narrator = {
       narrator.stop();
       set({ error: { id, text } });
     };
-    const text = spokenText(stripLedger(markdown));
+    const text = spokenText(stripLedger(signQuotes(markdown, state.cast ? speakers : [])));
     const best = (language: Language, preferred: string | null) =>
       gender === "woman"
         ? selectFemaleVoice(voices, preferred, language)
@@ -247,12 +270,27 @@ export const narrator = {
       );
       return;
     }
-    const parts = speechChunks(text);
+    const language = voice === english ? "en" : "nl";
+    const own = helpers(voices, voice, language);
+    const roles = state.cast && speakers.length > 0 ? (rolesFor?.(speakers) ?? []) : [];
+    const cast = castVoices(roles, voices, language, voice);
+    // The speakers of this reply are the last ones that were asked about, under their full names.
+    const names = speakers.map((s) => nameOf(s.name));
+    const parts = readPieces(text).flatMap(({ text, speaker }): Part[] => {
+      const name = speaker === null ? null : names[speaker];
+      const theirs = name ? cast.get(name) : undefined;
+      return speechChunks(text).map((chunk) => ({
+        text: chunk,
+        voices: theirs ? [...new Set([theirs.voice, ...own])] : own,
+        pitch: theirs?.pitch ?? 1,
+        speaker: theirs ? name : null,
+      }));
+    });
     if (parts.length === 0) {
       set({ speakingId: null });
       return;
     }
-    speak(parts, helpers(voices, voice, voice === english ? "en" : "nl"), current, fail);
+    speak(parts, current, fail);
   },
 
   /** Read with a woman's or a man's voice from now on. */
@@ -262,20 +300,38 @@ export const narrator = {
     narrator.stop();
   },
 
+  /** Say who can speak in the open campaign, and under which full name. Null when none is open. */
+  castWith(next: { roles: (newest: Speaker[]) => Role[]; fullName: (name: string) => string } | null) {
+    rolesFor = next?.roles ?? null;
+    nameOf = next?.fullName ?? ((name) => name);
+  },
+
+  /** Hear one voice, to choose it. */
+  sample(voiceName: string, text: string) {
+    const voice = state.voices.find((v) => v.name === voiceName);
+    if (!voice) return;
+    narrator.stop();
+    set({ speakingId: "sample", error: null });
+    speak([{ text, voices: [voice], pitch: 1, speaker: null }], run, (message) => {
+      narrator.stop();
+      set({ error: { id: "sample", text: message } });
+    });
+  },
+
   /** How far the narrator's mouth is open at this moment, from 0 to 1. */
-  mouth: () => mouthOpening(performance.now(), soundSince, word, state.rate),
+  mouth: () => (state.speaker ? 0 : mouthOpening(performance.now(), soundSince, word, state.rate)),
 
   /** Read a newly written message, if the player has automatic reading on. */
-  autoRead(id: string, markdown: string) {
+  autoRead(id: string, markdown: string, speakers?: Speaker[]) {
     start();
-    if (state.auto) void narrator.play(id, markdown);
+    if (state.auto) void narrator.play(id, markdown, speakers);
   },
 
   configure(patch: Partial<NarratorSettings>) {
     set(patch);
     try {
-      const { auto, voice, voiceNl, rate } = state;
-      localStorage.setItem(SETTINGS_KEY, JSON.stringify({ auto, voice, voiceNl, rate }));
+      const { auto, voice, voiceNl, rate, cast } = state;
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify({ auto, voice, voiceNl, rate, cast }));
     } catch {
       /* The choice still applies until the page is closed. */
     }
@@ -284,6 +340,9 @@ export const narrator = {
 
 /** The state as it is now, for tests. */
 export const narratorState = () => state;
+
+/** Hear about every change in what the narrator does. */
+export const onNarrator = subscribe;
 
 function subscribe(listener: () => void) {
   listeners.add(listener);

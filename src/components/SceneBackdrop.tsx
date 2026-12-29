@@ -268,6 +268,46 @@ function View({ place, sky }: { place: Exclude<Place, "indoors">; sky: Sky }) {
 
 const drops = Array.from({ length: 80 }, (_, i) => [(i * 97) % (W + 10), (i * 53) % 220]);
 
+function Falling({ weather }: { weather: Weather }) {
+  return (
+    <>
+      {weather === "rain" && (
+        <path
+          d={drops.map(([x, y]) => `M${x} ${y}l-7 26`).join("")}
+          stroke="#b7c5cf"
+          strokeWidth="1.2"
+          opacity="0.55"
+        />
+      )}
+      {weather === "snow" && (
+        <g fill="#f2f4f5" opacity="0.8">
+          {drops.map(([x, y], i) => (
+            <circle key={x} cx={x} cy={y} r={1.4 + (i % 3) * 0.7} />
+          ))}
+        </g>
+      )}
+      {weather === "fog" && (
+        <path d={`M0 120h${W}v34H0ZM0 172h${W}v40H0Z`} fill="#c9ced0" opacity="0.25" />
+      )}
+    </>
+  );
+}
+
+/** Only the rain, snow or fog, to lay over a painted view. */
+export function SceneWeather({ weather }: { weather: Weather }) {
+  if (weather === "clear") return null;
+  return (
+    <svg
+      viewBox={`0 0 ${W} ${H}`}
+      preserveAspectRatio="xMidYMax slice"
+      aria-hidden="true"
+      className="absolute inset-0 h-full w-full"
+    >
+      <Falling weather={weather} />
+    </svg>
+  );
+}
+
 /** A drawn view of where and when the story is. */
 export const SceneBackdrop = memo(function SceneBackdrop({
   place,
@@ -336,24 +376,7 @@ export const SceneBackdrop = memo(function SceneBackdrop({
 
       {weather !== "clear" && (
         <g clipPath={inside ? "url(#scene-panes)" : undefined}>
-          {weather === "rain" && (
-            <path
-              d={drops.map(([x, y]) => `M${x} ${y}l-7 26`).join("")}
-              stroke="#b7c5cf"
-              strokeWidth="1.2"
-              opacity="0.55"
-            />
-          )}
-          {weather === "snow" && (
-            <g fill="#f2f4f5" opacity="0.8">
-              {drops.map(([x, y], i) => (
-                <circle key={x} cx={x} cy={y} r={1.4 + (i % 3) * 0.7} />
-              ))}
-            </g>
-          )}
-          {weather === "fog" && (
-            <path d={`M0 120h${W}v34H0ZM0 172h${W}v40H0Z`} fill="#c9ced0" opacity="0.25" />
-          )}
+          <Falling weather={weather} />
         </g>
       )}
       <rect width={W} height={H} fill="url(#scene-fade)" />

@@ -17,6 +17,7 @@ import { namingNote } from "./names";
 import { playerWord, splitAnswer, withOocReminder } from "./ooc";
 import { FEELINGS_RULE, NATURE_FIELD, REACTION_REMINDER, REACTION_RULES, STANDING_FIELD } from "./reactions";
 import { PRESENT_FORMAT, WITNESS_RULES, sceneFor } from "./witnesses";
+import { SPEAKER_FORMAT } from "./speakers";
 import { paint } from "./painter";
 import { PACE_GUIDANCE } from "./types";
 
@@ -207,6 +208,8 @@ FORMAT YOUR REPLY USING MARKDOWN:
 
 The app turns these three lines into buttons that fill the player's text box, so write each one as the player's own message: first person, ready to send, at most 25 words, plain text without bold. Make them clearly different from each other, fitting this exact moment and what the player character knows. Mix things to do with things to say, and put spoken words in quotation marks.
 
+${SPEAKER_FORMAT}
+
 ${PRESENT_FORMAT}
 
 THE NEWEST MESSAGE starts with notes from the app: cards of the people in the scene, open matters, secrets and favours, and the player's word, which outranks everything here. They are for you alone. The player's own message follows them.
@@ -248,7 +251,7 @@ function turnNotes(data: z.infer<typeof turnInputSchema>): string {
     REACTION_REMINDER,
     namingNote(),
     playerWord(data.rulings, data.corrections),
-    "END YOUR REPLY as the format says, also where earlier replies here lack a part: a horizontal rule, the **Ledger** block with its sums, a horizontal rule, the three suggestions, and the Present line.",
+    "END YOUR REPLY as the format says, also where earlier replies here lack a part: a horizontal rule, the **Ledger** block with its sums, a horizontal rule, the three suggestions, and the Present line. In the scene, every spoken line has its [[name|w]] or [[name|m]] mark right before the quotation mark.",
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -727,9 +730,18 @@ ${scene || "(none)"}`;
 
 /** Paint a scene. Costs credits, so it only ever runs when the player asks for it. */
 export const paintScene = createServerFn({ method: "POST" })
-  .inputValidator((d: unknown) => z.object({ scene: z.string().min(1) }).parse(d))
+  .inputValidator((d: unknown) => z
+      .object({
+        scene: z.string().min(1),
+        faces: z
+          .array(z.object({ name: z.string().max(200), image: z.string().startsWith("data:image/").max(1_000_000) }))
+          .max(4)
+          .default([]),
+      })
+      .parse(d),
+  )
   .handler(async ({ data }) => {
     const key = process.env.LOVABLE_API_KEY;
     if (!key) throw new Error("LOVABLE_API_KEY not configured");
-    return paint(data.scene, key);
+    return paint(data.scene, key, data.faces);
   });

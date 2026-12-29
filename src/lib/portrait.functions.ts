@@ -46,7 +46,23 @@ export const paintNarrator = createServerFn({ method: "POST" })
     ),
   );
 
-/** Find the lips in the painted narrator, so the app can move them. Null when that didn't work. */
+/** Paint the view of a place. Same rule: only when the player asks. */
+export const paintPlace = createServerFn({ method: "POST" })
+  .inputValidator((d: unknown) => z.object({ place: z.string().min(1).max(3000) }).parse(d))
+  .handler(({ data }) =>
+    paintPrompt(
+      [
+        "A wide photograph of a place from a fictional story, like an establishing shot in a film: real camera, natural light, real materials and wear. Not a painting, drawing or 3D render.",
+        "Only the middle third of the height will be kept, as a very wide strip. So everything that matters lies in a horizontal band across the middle: the place seen at eye level, with sky or ceiling above it and plain ground below.",
+        "Buildings, objects and lighting fit the time and place. At most a few small, distant figures, whose faces cannot be seen. No text, signs with readable words, frame or border.",
+        data.place,
+      ].join("\n\n"),
+      gatewayKey(),
+      { size: "1536x1024" },
+    ),
+  );
+
+/** Find the lips in a picture when the browser could not. Null when that didn't work. */
 export const findMouth = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) =>
     z.object({ image: z.string().startsWith("data:image/").max(2_000_000) }).parse(d),

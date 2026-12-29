@@ -1,3 +1,4 @@
+import { MOODS, type Mood } from "@/lib/mood";
 import type { Portrait } from "@/lib/types";
 
 const SKIP =
@@ -15,26 +16,38 @@ export function Face({
   portrait,
   size,
   className = "",
+  mood = null,
+  speaking = false,
 }: {
   name: string;
   portrait?: Portrait;
   size: number;
   className?: string;
+  /** How they feel about the player, shown as a coloured ring. */
+  mood?: Mood | null;
+  /** True while their voice is heard. */
+  speaking?: boolean;
 }) {
-  const shape = `shrink-0 rounded-full border-2 border-gold/60 ${className}`;
+  const color = mood ? MOODS[mood].color : undefined;
+  const shape = `shrink-0 rounded-full ${mood ? "border-[3px] face-mood" : "border-2 border-gold/60"} ${speaking ? "face-speaking" : ""} ${className}`;
+  const ring = {
+    width: size,
+    height: size,
+    ...(color && { borderColor: color, "--mood": color }),
+  };
   return portrait ? (
     <img
       src={portrait.image}
       alt=""
       width={size}
       height={size}
-      style={{ width: size, height: size }}
+      style={ring}
       className={`${shape} object-cover`}
     />
   ) : (
     <span
       aria-hidden="true"
-      style={{ width: size, height: size, fontSize: size * 0.36 }}
+      style={{ ...ring, fontSize: size * 0.36 }}
       className={`${shape} inline-flex select-none items-center justify-center bg-secondary font-serif leading-none text-gold-soft`}
     >
       {initials(name)}

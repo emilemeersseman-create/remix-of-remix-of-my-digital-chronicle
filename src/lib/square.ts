@@ -1,3 +1,5 @@
+import { headOval, type Mouth } from "./talking-photo";
+
 /** The square part of a picture to keep, in the picture's own pixels. */
 export interface Crop {
   x: number;
@@ -16,6 +18,16 @@ export function fitCrop(crop: Crop, width: number, height: number): Crop {
   const side = Math.min(crop.side, width, height);
   const inside = (at: number, length: number) => Math.min(Math.max(0, at), length - side);
   return { x: inside(crop.x, width), y: inside(crop.y, height), side };
+}
+
+/** A square with the whole head in it, and some room around it. */
+export function cropAround(face: Mouth, width: number, height: number): Crop {
+  const head = headOval(face);
+  const middle = head.x * width;
+  // Measured from the height alone, because the picture may be much wider than it is high.
+  const side = head.ry * height * 2.4;
+  // A little more room below than above, for the shoulders.
+  return fitCrop({ x: middle - side / 2, y: head.y * height - side * 0.47, side }, width, height);
 }
 
 /** Pictures cut out very small are enlarged to this, so that they stay smooth. */

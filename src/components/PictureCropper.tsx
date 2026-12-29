@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { fitCrop, startCrop, type Crop } from "@/lib/square";
+import { findFace } from "@/lib/face-finder";
+import { cropAround, fitCrop, startCrop, type Crop } from "@/lib/square";
 
 interface Props {
   file: File;
@@ -18,6 +19,9 @@ export function PictureCropper({ file, disabled = false, onDone, onCancel }: Pro
   const [crop, setCrop] = useState<Crop | null>(null);
   const [broken, setBroken] = useState(false);
   const boxRef = useRef<HTMLDivElement>(null);
+  const touched = useRef(false);
+  const shown = useRef("");
+  shown.current = url;
   const held = useRef<{ x: number; y: number } | null>(null);
 
   useEffect(() => {
@@ -32,8 +36,10 @@ export function PictureCropper({ file, disabled = false, onDone, onCancel }: Pro
   const short = size ? Math.min(size.width, size.height) : 1;
   const zoom = crop ? short / crop.side : 1;
 
-  const change = (edit: (c: Crop) => Crop) =>
+  const change = (edit: (c: Crop) => Crop) => {
+    touched.current = true;
     setCrop((c) => (c && size ? fitCrop(edit(c), size.width, size.height) : c));
+  };
   const zoomTo = (next: number) =>
     change((c) => {
       const side = short / Math.min(MAX_ZOOM, Math.max(1, next));
@@ -99,6 +105,14 @@ export function PictureCropper({ file, disabled = false, onDone, onCancel }: Pro
               const { naturalWidth: width, naturalHeight: height } = e.currentTarget;
               setSize({ width, height });
               setCrop(startCrop(width, height));
+              touched.current = false;
+              // Start with the head in the window, unless the player was faster.
+              findFace(url)
+                .then((face) => {
+                  if (face && !touched.current && shown.current === url)
+                    setCrop(cropAround(face, width, height));
+                })
+                .catch((e) => console.error("the face finder could not be used:", e));
             }}
             onError={() => setBroken(true)}
             className="absolute max-w-none"

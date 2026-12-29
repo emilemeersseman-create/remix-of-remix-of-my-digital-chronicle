@@ -1,18 +1,20 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { DrawnNarrator } from "@/components/DrawnNarrator";
 import { NarratorFaceDialog } from "@/components/NarratorFaceDialog";
 import { Face } from "@/components/Face";
 import { TalkingPhoto } from "@/components/TalkingPhoto";
 import { narratorOf, withLips } from "@/lib/campaign-narrator";
+import { fullName, rolesOf } from "@/lib/cast";
+import { findFace } from "@/lib/face-finder";
 import { narrator, useNarrator } from "@/lib/narrator";
-import { useNarratorFace, type NarratorFace } from "@/lib/narrator-face";
+import { setNarratorFace, useNarratorFace, type NarratorFace } from "@/lib/narrator-face";
 import { pictureMark } from "@/lib/picture-mark";
 import { findMouth } from "@/lib/portrait.functions";
 import { USUAL_MOUTH } from "@/lib/talking-photo";
-import type { Campaign } from "@/lib/types";
+import type { Campaign, Speaker } from "@/lib/types";
 
-/** Pictures the AI has already looked at, or is looking at now. */
+/** Pictures that were already searched for lips and eyes, or are being searched now. */
 const looked = new Set<string>();
 
 /** The narrator's picture in candlelight. */
@@ -39,7 +41,7 @@ interface Props {
   campaign: Campaign;
   onChange: (change: (c: Campaign) => Campaign) => void;
   /** The newest reply, which the button reads. */
-  latest?: { id: string; text: string };
+  latest?: { id: string; text: string; speakers?: Speaker[] };
   /** A small picture in one row, for when there is little room. */
   compact: boolean;
 }
@@ -52,17 +54,43 @@ export function NarratorFigure({ campaign, onChange, latest, compact }: Props) {
   const voice = person?.voice ?? "woman";
   useEffect(() => narrator.speakAs(voice), [voice]);
 
-  // A character who narrates has to speak, also after getting another portrait. One small look by the AI per picture.
-  const runFind = useServerFn(findMouth);
-  const unread = person?.face && !person.face.mouth ? person.face.image : null;
+  // The narrator reads a character's lines in that character's voice.
+  const open = useRef(campaign);
+  open.current = campaign;
   useEffect(() => {
-    if (!unread || looked.has(pictureMark(unread))) return;
-    looked.add(pictureMark(unread));
-    runFind({ data: { image: unread } })
-      .then(({ mouth }) => onChange((c) => withLips(c, unread, mouth ?? USUAL_MOUTH)))
+    narrator.castWith({
+      roles: (newest) => {
+        const own = open.current.narrator?.name.toLowerCase();
+        return rolesOf(open.current, newest).filter((r) => r.name.toLowerCase() !== own);
+      },
+      fullName: (name) => fullName(open.current, name),
+    });
+    return () => narrator.castWith(null);
+  }, []);
+
+  // Find the lips and eyes in a picture that lacks them, such as a character's new portrait.
+  // The browser does this. Only when it can't, one small look by the AI finds the lips.
+  const runFind = useServerFn(findMouth);
+  const pictured = face && face.kind !== "drawn" ? face : null;
+  const unread = pictured && !pictured.mouth?.eyes ? pictured : null;
+  useEffect(() => {
+    if (!unread || looked.has(pictureMark(unread.image))) return;
+    const { image, mouth: known } = unread;
+    looked.add(pictureMark(image));
+    findFace(image)
+      .then((found) => found ?? { ...(known ?? USUAL_MOUTH), eyes: [] })
+      .catch(async (e) => {
+        console.error("the face finder could not be used:", e);
+        return known ?? (await runFind({ data: { image } })).mouth ?? USUAL_MOUTH;
+      })
+      .then((mouth) => {
+        if (mouth === known) return;
+        if (person) onChange((c) => withLips(c, image, mouth));
+        else return setNarratorFace({ ...unread, mouth });
+      })
       .catch((e) => console.error("the lips were not found:", e));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [unread]);
+  }, [unread?.image]);
 
   const speaking = useNarrator((s) => s.speakingId !== null);
   const [choosing, setChoosing] = useState(false);
@@ -72,7 +100,7 @@ export function NarratorFigure({ campaign, onChange, latest, compact }: Props) {
       type="button"
       disabled={!speaking && !latest}
       onClick={() =>
-        speaking ? narrator.stop() : latest && void narrator.play(latest.id, latest.text)
+        speaking ? narrator.stop() : latest && void narrator.play(latest.id, latest.text, latest.speakers)
       }
       className="min-h-10 whitespace-nowrap rounded border border-gold px-4 text-sm text-gold hover:bg-gold/10 disabled:opacity-50"
     >

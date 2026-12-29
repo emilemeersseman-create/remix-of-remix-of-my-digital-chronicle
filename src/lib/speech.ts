@@ -42,7 +42,7 @@ const ENGLISH_DEVICE =
   /\bfemale\b|\b(samantha|karen|victoria|zira|susan|hazel|moira|tessa|fiona|ava|allison|joanna|salli|serena|aria|jenny|sonia|libby|emma)\b/i;
 
 /** "Microsoft AvaMultilingual Online (Natural) - English (United States)" -> "Ava" */
-function naturalName(voice: VoiceLike): string | undefined {
+export function naturalName(voice: VoiceLike): string | undefined {
   if (!/\(natural\)/i.test(voice.name)) return undefined;
   return /^Microsoft ([A-Z][a-z]+)/.exec(voice.name)?.[1];
 }

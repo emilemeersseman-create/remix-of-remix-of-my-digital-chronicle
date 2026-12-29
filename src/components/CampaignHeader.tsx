@@ -4,6 +4,7 @@ import { PACE_OPTIONS } from "@/lib/types";
 import { BackupMenu } from "@/components/BackupMenu";
 import { FamilyLine } from "@/components/FamilyLine";
 import { NarratorMenu } from "@/components/NarratorMenu";
+import { SoundMenu } from "@/components/SoundMenu";
 import { asTree } from "@/lib/branches";
 import { campaignFile, normalize, storage } from "@/lib/storage";
 
@@ -78,6 +79,9 @@ export function CampaignHeader({ campaign, allCampaigns, onSwitch, onNew, onDele
         branch: parsed.branch,
         portraits: parsed.portraits,
         narrator: parsed.narrator,
+        voices: parsed.voices,
+        places: parsed.places,
+        drawnPlaces: parsed.drawnPlaces,
         form: parsed.form,
         origin: parsed.origin,
       };
@@ -152,6 +156,7 @@ export function CampaignHeader({ campaign, allCampaigns, onSwitch, onNew, onDele
         </button>
         {family && <FamilyLine campaign={campaign} onChange={onChange} onClose={() => setFamily(false)} />}
         <NarratorMenu />
+        <SoundMenu />
         <BackupMenu onLoaded={onLoaded} />
         <button
           onClick={() => setOpen((o) => !o)}

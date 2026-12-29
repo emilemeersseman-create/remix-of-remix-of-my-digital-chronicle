@@ -1,3 +1,11 @@
+export type Point = [x: number, y: number];
+
+/** The edges of the eyelids, from corner to corner. */
+export interface Eye {
+  upper: Point[];
+  lower: Point[];
+}
+
 /** Where the lips are in a picture. All three are fractions of its width and height. */
 export interface Mouth {
   /** The middle of the line between the lips. */
@@ -5,6 +13,10 @@ export interface Mouth {
   y: number;
   /** From one corner of the mouth to the other. */
   width: number;
+  /** Points on the line between the lips, when they were measured. */
+  line?: Point[];
+  /** The eyes, for blinking. Empty when they can't be found; missing when nobody looked yet. */
+  eyes?: Eye[];
 }
 
 /** Where the lips usually are in a portrait. Used when the AI could not find them. */
@@ -47,6 +59,102 @@ const smooth = (t: number) => {
   return c * c * (3 - 2 * c);
 };
 
+/** The height of a line of points at `x`, going on level past its ends. */
+function heightAt(points: Point[], x: number): number {
+  let i = 1;
+  while (i < points.length - 1 && points[i][0] < x) i++;
+  const [a, b] = [points[i - 1], points[i]];
+  return a[1] + (b[1] - a[1]) * clamp((x - a[0]) / (b[0] - a[0] || 1));
+}
+
+/** The part of the picture that moves with an eye: the eye itself and the lid above it. */
+export function eyeArea(eye: Eye, width: number, height: number): Area {
+  const xs = eye.upper.map((p) => p[0] * width);
+  const [left, right] = [Math.min(...xs), Math.max(...xs)];
+  const wide = right - left;
+  const x = Math.max(0, Math.floor(left));
+  const y = Math.max(0, Math.floor(Math.min(...eye.upper.map((p) => p[1] * height)) - wide * LID));
+  const bottom = Math.max(...eye.lower.map((p) => p[1] * height)) + wide * 0.08;
+  return {
+    x,
+    y,
+    width: Math.max(1, Math.min(width, Math.ceil(right)) - x),
+    height: Math.max(1, Math.min(height, Math.ceil(bottom)) - y),
+  };
+}
+
+/** How much skin above the eye stretches when the lid comes down, as a part of the eye's width. */
+const LID = 0.3;
+
+/**
+ * Draw an eye with the lid closed by `shut` (0 to 1) and the look turned aside
+ * by `glance` (a part of the eye's width). The upper lid comes down with its
+ * lashes, as real ones do. `out` has the size of the area.
+ */
+export function drawEye(
+  { data, width: W, height: H }: Pixels,
+  out: Pixels,
+  area: Area,
+  eye: Eye,
+  shut: number,
+  glance: number,
+): void {
+  const left = eye.upper[0][0] * W;
+  const right = eye.upper[eye.upper.length - 1][0] * W;
+  const wide = Math.max(1, right - left);
+  const middle = (left + right) / 2;
+  for (let i = 0; i < area.width; i++) {
+    const px = area.x + i;
+    const v = clamp((px + 0.5 - middle) / (wide / 2), -1, 1);
+    const open = heightAt(eye.upper, (px + 0.5) / W) * H;
+    const under = Math.max(open, heightAt(eye.lower, (px + 0.5) / W) * H);
+    const lash = open + wide * 0.025;
+    const above = open - wide * LID * (1 - 0.6 * v * v);
+    const lashes = Math.min(wide * 0.11, (lash - above) * 0.5);
+    const edge = lash + (under - open) * clamp(shut);
+    const side = glance * wide * (1 - v * v);
+    for (let j = 0; j < area.height; j++) {
+      const py = area.y + j;
+      const y = py + 0.5;
+      let fromX = px;
+      let fromY = py;
+      if (shut > 0 && y > above && y < edge) {
+        // The lashes keep their size and only the skin above them stretches.
+        fromY =
+          (y > edge - lashes
+            ? y - edge + lash
+            : above + ((y - above) * (lash - lashes - above)) / (edge - lashes - above)) - 0.5;
+      } else if (y > open && y < under) {
+        fromX = px - side;
+      }
+      const x0 = clamp(Math.floor(fromX), 0, W - 1);
+      const y0 = clamp(Math.floor(fromY), 0, H - 1);
+      const x1 = Math.min(W - 1, x0 + 1);
+      const y1 = Math.min(H - 1, y0 + 1);
+      const mx = clamp(fromX - x0);
+      const my = clamp(fromY - y0);
+      const o = (j * area.width + i) * 4;
+      for (let k = 0; k < 3; k++) {
+        const a = data[(y0 * W + x0) * 4 + k] * (1 - mx) + data[(y0 * W + x1) * 4 + k] * mx;
+        const b = data[(y1 * W + x0) * 4 + k] * (1 - mx) + data[(y1 * W + x1) * 4 + k] * mx;
+        out.data[o + k] = a * (1 - my) + b * my;
+      }
+      out.data[o + 3] = 255;
+    }
+  }
+}
+
+/** The oval around the head, in fractions of the picture, from the places of the eyes and the mouth. */
+export function headOval(mouth: Mouth): { x: number; y: number; rx: number; ry: number } {
+  const eyes = (mouth.eyes ?? []).flatMap((e) => e.upper);
+  if (eyes.length === 0)
+    return { x: mouth.x, y: mouth.y - mouth.width, rx: mouth.width * 2, ry: mouth.width * 2.7 };
+  const x = eyes.reduce((n, p) => n + p[0], 0) / eyes.length;
+  const y = eyes.reduce((n, p) => n + p[1], 0) / eyes.length;
+  const far = Math.max(0.05, mouth.y - y);
+  return { x, y: y + far * 0.15, rx: far * 1.75, ry: far * 2.35 };
+}
+
 /** What the app found out about the lips in one picture. */
 export interface Lips {
   /** In pixels: the middle of the mouth, and from there to a corner. */
@@ -73,9 +181,13 @@ export function findLips(picture: Pixels, area: Area, mouth: Mouth): Lips {
   const half = (mouth.width * W) / 2;
   const left = clamp(Math.round(cx - half * 0.94), 0, W - 1);
   const right = clamp(Math.round(cx + half * 0.94), left, W - 1);
-  const reach = Math.max(2, Math.round(half * 0.36));
-  const top = clamp(Math.round(cy) - reach, 0, H - 1);
-  const rows = clamp(Math.round(cy) + reach, top, H - 1) - top + 1;
+  // Measured points leave little to search for. A mark put there by hand can be further off.
+  const measured = mouth.line && mouth.line.length > 1 ? mouth.line : null;
+  const guide = (x: number) => (measured ? heightAt(measured, x / W) * H : cy);
+  const heights = measured ? measured.map((p) => p[1] * H) : [cy];
+  const reach = Math.max(2, Math.round(half * (measured ? 0.12 : 0.36)));
+  const top = clamp(Math.round(Math.min(...heights)) - reach, 0, H - 1);
+  const rows = clamp(Math.round(Math.max(...heights)) + reach, top, H - 1) - top + 1;
   const columns = right - left + 1;
 
   const light = (x: number, y: number) => {
@@ -89,7 +201,7 @@ export function findLips(picture: Pixels, area: Area, mouth: Mouth): Lips {
     const here = (row(x, y - 1) + row(x, y) * 2 + row(x, y + 1)) / 4;
     const around = Math.min(row(x, y - step), row(x, y + step));
     const mean = (row(x, y - step) + row(x, y + step)) / 2;
-    const off = (y - cy) / reach;
+    const off = (y - guide(x)) / reach;
     return (here - (around + mean) / 2) / (mean + 25) + 0.05 * off * off;
   };
 

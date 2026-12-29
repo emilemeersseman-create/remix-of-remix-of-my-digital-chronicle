@@ -13,21 +13,39 @@ export interface Painting {
   second: boolean;
 }
 
-export function painterPrompt(scene: string): string {
+/** Someone's face, to be recognised in the picture. */
+export interface KnownFace {
+  name: string;
+  /** A data URL. */
+  image: string;
+}
+
+export function painterPrompt(scene: string, faces: KnownFace[] = []): string {
   return [
-    "Paint one moment from the fictional story below as a richly detailed, cinematic illustration with natural light, period-accurate clothing and buildings, and expressive faces.",
+    "Show one moment from the fictional story below as a photograph taken on a film set: a real camera, natural light, real skin, fabric and stone, period-accurate clothing and buildings, expressive faces. Not a painting, drawing or 3D render.",
+    faces.length
+      ? `The reference pictures show invented characters from this story: ${faces.map((f, i) => `picture ${i + 1} is ${f.name}`).join(", ")}. When they are in the scene, give them exactly that face, hair and age, seen from whatever side and in whatever light the scene asks for. Take their clothes from the scene. Do not copy the pictures' backgrounds or poses, and nobody else gets those faces.`
+      : "",
+    'The story calls the player "you". Show the scene through their eyes, or show them from behind, without their face.',
+    "Everyone is invented: do not make anybody look like a real person, unless the text itself names a historical figure.",
     "Choose the most striking visible moment. Show only what the text states or what its time and place imply; do not add other characters or move it elsewhere.",
     "Everyone shown is an adult and dressed. Where the story is violent or criminal, show it like a film still suited to a general audience: tension, movement and faces, without blood or wounds. Where it is romantic or intimate, show closeness only: a look, a touch, an embrace or a kiss.",
     "No text, captions, speech bubbles or interface in the image.",
     scene.slice(0, 12000),
-  ].join("\n\n");
+  ]
+    .filter(Boolean)
+    .join("\n\n");
 }
 
-async function call(path: string, key: string, body: unknown): Promise<Response> {
+async function call(path: string, key: string, body: object): Promise<Response> {
+  const form = body instanceof FormData;
   const res = await fetch(`${GATEWAY}/${path}`, {
     method: "POST",
-    headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-    body: JSON.stringify(body),
+    headers: {
+      Authorization: `Bearer ${key}`,
+      ...(!form && { "Content-Type": "application/json" }),
+    },
+    body: form ? body : JSON.stringify(body),
   });
   if (res.status === 429) throw new Error("RATE_LIMIT");
   if (res.status === 402) throw new Error("PAYMENT_REQUIRED");
@@ -35,16 +53,34 @@ async function call(path: string, key: string, body: unknown): Promise<Response>
 }
 
 /** Paint a scene, and let a second model try when the first declines it. */
-export const paint = (scene: string, key: string): Promise<Painting> =>
-  paintPrompt(painterPrompt(scene), key);
+export const paint = (scene: string, key: string, faces: KnownFace[] = []): Promise<Painting> =>
+  paintPrompt(painterPrompt(scene, faces), key, { faces });
+
+/** The same request with example pictures goes to another address, as a form with files. */
+async function withFaces(prompt: string, size: string, faces: KnownFace[]): Promise<FormData> {
+  const form = new FormData();
+  for (const [name, value] of Object.entries({ model: PAINTER, prompt, quality: QUALITY, size, n: "1" }))
+    form.append(name, value);
+  for (const [i, { image }] of faces.entries()) {
+    const file = await (await fetch(image)).blob();
+    form.append("image[]", file, `face-${i + 1}.${file.type === "image/png" ? "png" : "jpg"}`);
+  }
+  return form;
+}
 
 /** Make a picture from a finished prompt, with the second model as a fallback. */
-export async function paintPrompt(prompt: string, key: string): Promise<Painting> {
-  const first = await call("images/generations", key, {
+export async function paintPrompt(
+  prompt: string,
+  key: string,
+  { faces = [], size = "1024x1024" }: { faces?: KnownFace[]; size?: "1024x1024" | "1536x1024" } = {},
+): Promise<Painting> {
+  const first = faces.length
+    ? await call("images/edits", key, await withFaces(prompt, size, faces))
+    : await call("images/generations", key, {
     model: PAINTER,
     prompt,
     quality: QUALITY,
-    size: "1024x1024",
+    size,
     n: 1,
     // OpenAI's own setting for less strict filtering. Its hard limits still apply.
     moderation: "low",
@@ -62,7 +98,17 @@ export async function paintPrompt(prompt: string, key: string): Promise<Painting
 
   const second = await call("chat/completions", key, {
     model: SECOND_PAINTER,
-    messages: [{ role: "user", content: prompt }],
+    messages: [
+      {
+        role: "user",
+        content: faces.length
+          ? [
+              ...faces.map((f) => ({ type: "image_url", image_url: { url: f.image } })),
+              { type: "text", text: prompt },
+            ]
+          : prompt,
+      },
+    ],
     modalities: ["image", "text"],
   });
   if (!second.ok) {

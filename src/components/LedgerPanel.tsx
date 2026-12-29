@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Face } from "@/components/Face";
+import { moodOf } from "@/lib/mood";
 import { PortraitDialog } from "@/components/PortraitDialog";
 import { AddItem, Editable, Heading, type Box } from "@/components/MemoryEditor";
 import { DealingsLists } from "@/components/DealingsLists";
@@ -287,6 +288,7 @@ export function LedgerPanel({ campaign, locked, onChange, onUse }: Props) {
                   name={c.name}
                   portrait={portraitOf(campaign, c.name)}
                   size={40}
+                  mood={moodOf(c.standing)}
                   className="hover:border-gold"
                 />
               </button>

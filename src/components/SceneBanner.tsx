@@ -1,29 +1,101 @@
-import { useMemo } from "react";
-import { SceneBackdrop } from "@/components/SceneBackdrop";
+import { useMemo, useState } from "react";
+import { useServerFn } from "@tanstack/react-start";
+import { SceneBackdrop, SceneWeather } from "@/components/SceneBackdrop";
+import { SoundOfPlace } from "@/components/SoundMenu";
+import { whyFailed } from "@/lib/ai-errors";
+import { bandOf, lightFilter, paintedPlace, placeForPainter, withPlace } from "@/lib/places";
+import { paintPlace } from "@/lib/portrait.functions";
 import { sceneOf } from "@/lib/scene";
 import type { Campaign } from "@/lib/types";
 
-/** Where and when the story is, over a drawn view of it. */
+const BUTTON =
+  "rounded bg-background/85 px-3 py-1.5 text-[13px] text-gold-soft hover:bg-background hover:text-gold disabled:opacity-60";
+
+/** Where and when the story is, over a drawn view of it, or a painted one if the player had it made. */
 export function SceneBanner({
   campaign,
+  onChange,
   children,
 }: {
   campaign: Campaign;
+  onChange: (change: (c: Campaign) => Campaign) => void;
   children?: React.ReactNode;
 }) {
   const { setup, world, messages } = campaign;
   const scene = useMemo(() => sceneOf({ setup, world, messages }), [setup, world, messages]);
+  const painted = paintedPlace(campaign, scene.where);
+  const shown = campaign.drawnPlaces ? undefined : painted;
+  const runPaint = useServerFn(paintPlace);
+  const [painting, setPainting] = useState(false);
+  const [error, setError] = useState("");
+
+  const paint = async () => {
+    setPainting(true);
+    setError("");
+    try {
+      const { image } = await runPaint({ data: { place: placeForPainter(campaign, scene) } });
+      const band = await bandOf(image);
+      onChange((c) => withPlace(c, scene.where, { image: band, light: scene.light }));
+    } catch (e) {
+      console.error("the place could not be painted:", e);
+      setError(whyFailed(e, "This place could not be painted. Please try again."));
+    } finally {
+      setPainting(false);
+    }
+  };
+
   return (
     <section
       aria-label="Place and time"
       className="relative h-[clamp(6rem,17vh,14rem)] shrink-0 overflow-hidden"
     >
-      <SceneBackdrop
-        place={scene.place}
-        light={scene.light}
-        weather={scene.weather}
-        modern={scene.modern}
-      />
+      {shown ? (
+        <>
+          <img
+            src={shown.image}
+            alt=""
+            className="absolute inset-0 h-full w-full object-cover"
+            style={{ filter: lightFilter(shown.light, scene.light) }}
+          />
+          {scene.place !== "indoors" && <SceneWeather weather={scene.weather} />}
+          <div className="absolute inset-0 bg-linear-to-b from-transparent from-70% to-background" />
+        </>
+      ) : (
+        <SceneBackdrop
+          place={scene.place}
+          light={scene.light}
+          weather={scene.weather}
+          modern={scene.modern}
+        />
+      )}
+      <SoundOfPlace scene={scene} />
+      <div className="absolute right-3 top-3 flex flex-wrap justify-end gap-2 sm:right-5">
+        {error && (
+          <p role="alert" className="rounded bg-background/90 px-3 py-1.5 text-[13px] text-destructive">
+            {error}
+          </p>
+        )}
+        {painted && (
+          <button
+            type="button"
+            className={BUTTON}
+            onClick={() => onChange((c) => ({ ...c, drawnPlaces: !c.drawnPlaces || undefined }))}
+          >
+            {shown ? "Drawn view" : "Painted view"}
+          </button>
+        )}
+        {scene.where && messages.length > 0 && (
+          <button
+            type="button"
+            className={BUTTON}
+            disabled={painting}
+            onClick={() => void paint()}
+            title="A lifelike view of this place, kept for when you return. Costs about as much as two or three messages"
+          >
+            {painting ? "Painting…" : painted ? "Paint again" : "Paint this place"}
+          </button>
+        )}
+      </div>
       <div className="absolute inset-x-0 bottom-2 flex items-end justify-between gap-4 px-4 sm:px-6">
         {(scene.where || scene.when) && (
           <div className="min-w-0 rounded bg-background/90 px-3.5 py-2">

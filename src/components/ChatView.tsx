@@ -6,7 +6,7 @@ import { playTurn, compressAndUpdate, describePicture, fillCharacters, paintScen
 import { nextCardBatch, promptMessages, shouldRecord, unrecordedMessages } from "@/lib/memory";
 import { branch, branchTitle, rereadCost } from "@/lib/branches";
 import { correctionsSince } from "@/lib/edits";
-import { sceneForPainter } from "@/lib/illustration";
+import { facesForPainter, sceneForPainter } from "@/lib/illustration";
 import { withOocRulings } from "@/lib/ooc";
 import { lastActionIndex, undoLastAction, withCheckpoint, withoutLastReply } from "@/lib/undo";
 import { contentForAI, earlierPictureNotes, picturesToDescribe } from "@/lib/picture-notes";
@@ -14,7 +14,8 @@ import { addPicture, loadPicture } from "@/lib/pictures";
 import { pastedPictures } from "@/lib/pasted";
 import { openingAction, withDescriptions } from "@/lib/new-campaign";
 import { begin } from "@/lib/ready-made";
-import { presentNow, splitPresent, withWitnesses } from "@/lib/witnesses";
+import { readReply, withSpeakers } from "@/lib/speakers";
+import { presentNow, withWitnesses } from "@/lib/witnesses";
 import { storage } from "@/lib/storage";
 import { splitStatus } from "@/lib/status";
 import { splitSuggestions, withSuggestion } from "@/lib/suggestions";
@@ -27,7 +28,7 @@ import { StatusList } from "@/components/StatusList";
 import { TurnActions } from "@/components/TurnActions";
 import { PictureAttachment, PictureView } from "@/components/PictureAttachment";
 import { Button } from "@/components/ui/button";
-import { pictureKey, type Campaign, type ChatMessage, type Picture } from "@/lib/types";
+import { pictureKey, type Campaign, type ChatMessage, type Picture, type Speaker } from "@/lib/types";
 
 interface Props {
   campaign: Campaign;
@@ -212,7 +213,7 @@ export function ChatView({ campaign, onUpdate, onChange, busy: loading, onBusy, 
             summary: working.summary,
             world: working.world,
             // The newest action goes separately, as userMessage.
-            recentMessages: sent.slice(0, -1).map((m) => ({ role: m.role, content: withWitnesses(splitSuggestions(contentForAI(m)).story, m) })),
+            recentMessages: sent.slice(0, -1).map((m) => ({ role: m.role, content: withWitnesses(withSpeakers(splitSuggestions(contentForAI(m)).story, m), m) })),
             present: presentNow(working.messages),
             userMessage: isOpener ? openingAction(working, begin, seen.shown) : contentForAI(sent[sent.length - 1]),
             images: seen.images,
@@ -227,13 +228,13 @@ export function ChatView({ campaign, onUpdate, onChange, busy: loading, onBusy, 
       const aiMsg: ChatMessage = {
         id: crypto.randomUUID(),
         role: "assistant",
-        ...splitPresent(narration),
+        ...readReply(narration),
         ts: Date.now(),
       };
 
       working = persist({ ...working, messages: [...working.messages, aiMsg] });
       answered = true;
-      if (shownId.current === working.id) narrator.autoRead(aiMsg.id, aiMsg.content);
+      if (shownId.current === working.id) narrator.autoRead(aiMsg.id, aiMsg.content, aiMsg.speakers);
       if (seen.missed) setError(PICTURE_MISSED);
 
       // Fold new messages into the record. Each message is folded exactly once, so
@@ -328,7 +329,9 @@ export function ChatView({ campaign, onUpdate, onChange, busy: loading, onBusy, 
     const show = (illustration: Illustration) => setIllustrations((all) => ({ ...all, [id]: { ...all[id], ...illustration } }));
     show({ loading: true, error: undefined });
     try {
-      const painting = await runPaint({ data: { scene: sceneForPainter(campaignRef.current, content) } });
+      const painting = await runPaint({
+        data: { scene: sceneForPainter(campaignRef.current, content), faces: facesForPainter(campaignRef.current, content) },
+      });
       show({ ...painting, loading: false });
     } catch (e) {
       const msg = e instanceof Error ? e.message : "";
@@ -419,7 +422,7 @@ export function ChatView({ campaign, onUpdate, onChange, busy: loading, onBusy, 
             </div>
           )}
           {campaign.messages.map((m) => (
-            <MessageItem key={m.id} id={m.id} role={m.role} content={m.content} pictures={m.pictures} illustration={illustrations[m.id]} onPaint={paint} branching={branching} />
+            <MessageItem key={m.id} id={m.id} role={m.role} content={m.content} speakers={m.speakers} pictures={m.pictures} illustration={illustrations[m.id]} onPaint={paint} branching={branching} />
           ))}
           {loading && (
             <div className="divider-ornament text-sm italic">
@@ -524,6 +527,7 @@ const MessageItem = memo(function MessageItem({
   id,
   role,
   content,
+  speakers,
   pictures,
   illustration,
   onPaint,
@@ -532,6 +536,7 @@ const MessageItem = memo(function MessageItem({
   id: string;
   role: string;
   content: string;
+  speakers?: Speaker[];
   pictures?: Picture[];
   illustration?: Illustration;
   onPaint: (id: string, content: string) => void;
@@ -545,7 +550,7 @@ const MessageItem = memo(function MessageItem({
       )}
       {illustration?.second && (
         <p className="mt-2 text-xs text-muted-foreground">
-          The first image model declined this scene, so a second one painted it. That costs about as much as four turns.
+          The first image model could not paint this scene, so a second one did. That costs about as much as four turns.
         </p>
       )}
       {illustration?.error && (
@@ -554,13 +559,13 @@ const MessageItem = memo(function MessageItem({
         </p>
       )}
       <div className="mt-3 flex flex-wrap items-start gap-2">
-        <ReadAloud id={id} text={content} />
+        <ReadAloud id={id} text={content} speakers={speakers} />
         <Button
           type="button"
           variant="outline"
           disabled={illustration?.loading}
           onClick={() => onPaint(id, content)}
-          title="Costs about as much as two turns"
+          title="A lifelike picture with the faces you gave people. Costs about as much as two or three turns"
           className="border-gold/40 text-[13px] text-gold-soft"
         >
           {illustration?.loading ? "Painting the scene…" : illustration?.image ? "Paint again" : "Illustrate this scene"}

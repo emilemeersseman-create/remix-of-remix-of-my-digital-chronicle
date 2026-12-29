@@ -99,7 +99,7 @@ function Index() {
 
   const latest = campaign.messages.filter((m) => m.role === "assistant").at(-1);
   const narratorFigure = (compact: boolean) => (
-    <NarratorFigure key={campaign.id} campaign={campaign} onChange={change(campaign.id)} compact={compact} latest={latest && { id: latest.id, text: latest.content }} />
+    <NarratorFigure key={campaign.id} campaign={campaign} onChange={change(campaign.id)} compact={compact} latest={latest && { id: latest.id, text: latest.content, speakers: latest.speakers }} />
   );
 
   return (
@@ -137,7 +137,7 @@ function Index() {
         }}
       />
       <SaveNotice />
-      <SceneBanner campaign={campaign}>{!wide && narratorFigure(true)}</SceneBanner>
+      <SceneBanner campaign={campaign} onChange={change(campaign.id)}>{!wide && narratorFigure(true)}</SceneBanner>
       <div className="relative flex min-h-0 flex-1">
         <StatusList
           messages={campaign.messages}

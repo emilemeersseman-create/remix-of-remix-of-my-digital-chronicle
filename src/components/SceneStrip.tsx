@@ -2,6 +2,8 @@ import { memo, useState } from "react";
 import { Face } from "@/components/Face";
 import { PortraitDialog } from "@/components/PortraitDialog";
 import { namedCard } from "@/lib/characters";
+import { MOODS, moodOf } from "@/lib/mood";
+import { useNarrator } from "@/lib/narrator";
 import { portraitOf } from "@/lib/portraits";
 import { presentNow } from "@/lib/witnesses";
 import type { Campaign } from "@/lib/types";
@@ -13,6 +15,7 @@ interface Props {
 
 /** Who is in the scene, with their faces. Pressing someone opens their portrait. */
 export const SceneStrip = memo(function SceneStrip({ campaign, onChange }: Props) {
+  const speaker = useNarrator((s) => s.speaker);
   const [open, setOpen] = useState<string | null>(null);
   const cards = campaign.world.characters;
   const people = [
@@ -36,7 +39,8 @@ export const SceneStrip = memo(function SceneStrip({ campaign, onChange }: Props
           type="button"
           onClick={() => setOpen(name)}
           title={
-            card?.standing ? `${name}: ${card.standing}` : `Choose or paint a face for ${name}`
+            card?.standing
+              ? `${name}: ${card.standing} (${MOODS[moodOf(card.standing) ?? "neutral"].label})` : `Choose or paint a face for ${name}`
           }
           className="group flex min-w-0 max-w-64 items-center gap-3 rounded text-left"
         >
@@ -44,7 +48,9 @@ export const SceneStrip = memo(function SceneStrip({ campaign, onChange }: Props
             name={name}
             portrait={portraitOf(campaign, name)}
             size={56}
-            className="group-hover:border-gold"
+            mood={moodOf(card?.standing)}
+            speaking={speaker === name}
+            className="group-hover:brightness-110"
           />
           <span className="min-w-0">
             <span className="block truncate font-serif text-lg leading-tight text-foreground group-hover:text-gold-soft">
