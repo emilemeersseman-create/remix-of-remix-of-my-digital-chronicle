@@ -91,6 +91,7 @@ const CLOSE =
 
 /** How a declined scene is told again: each version is a little more careful than the one before. */
 const VERSIONS = [
+  `${CLOSE} Change only this: an adult who is naked, also in a painting or statue, wears plain underwear or a bikini or other swimwear instead, whichever fits the time and place best. Describe the fabric and colour.`,
   `${CLOSE} Change only this: an adult who is naked, also in a painting or statue, is wrapped in a draped cloth, a sheet or a robe that covers them from the chest to the thighs, with shoulders, arms and lower legs free. Describe its fabric, colour and folds.`,
   `${CLOSE} Change only this: an adult who is naked, also in a painting or statue, is lightly dressed instead: a sleeveless evening gown with an open back, a summer dress, a swimsuit, or bare-chested in trousers for a man, whichever fits the time and place best. Describe the fabric and colour.`,
   "Make it a version for a general audience. Keep the place, the light, the mood, the objects and what the scene is about, but everybody is fully dressed, in clothes that fit the time and place, people in paintings and statues too, and nobody is seen wounded or dead.",

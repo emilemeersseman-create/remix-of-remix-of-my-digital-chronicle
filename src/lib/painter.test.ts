@@ -41,5 +41,5 @@ test("a scene that is accepted is not changed, and refusing twice ends it", asyn
   expect(calls).toEqual(["first"]);
   calls = answers(() => false);
   await expect(paint("A bar.", "k")).rejects.toThrow("Neither image model");
-  expect(calls).toHaveLength(11);
+  expect(calls).toHaveLength(14);
 });
