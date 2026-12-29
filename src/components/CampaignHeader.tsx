@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import type { Campaign, Pace } from "@/lib/types";
 import { PACE_OPTIONS } from "@/lib/types";
+import { NarratorMenu } from "@/components/NarratorMenu";
 import { storage } from "@/lib/storage";
 
 interface Props {
@@ -78,7 +79,7 @@ export function CampaignHeader({ campaign, allCampaigns, onSwitch, onNew, onDele
   };
 
   return (
-    <header className="flex items-center justify-between border-b border-border bg-background/80 px-6 py-3 backdrop-blur">
+    <header className="relative z-30 flex items-center justify-between border-b border-border bg-background/80 px-6 py-3 backdrop-blur">
       <div className="flex items-center gap-4">
         <div className="font-serif text-xs uppercase tracking-[0.4em] text-gold">Chronicle</div>
         <div className="h-4 w-px bg-border" />
@@ -127,6 +128,7 @@ export function CampaignHeader({ campaign, allCampaigns, onSwitch, onNew, onDele
             </div>
           )}
         </div>
+        <NarratorMenu />
         <button
           onClick={() => setOpen((o) => !o)}
           className="rounded border border-border px-3 py-1.5 text-xs uppercase tracking-[0.2em] text-muted-foreground hover:border-gold hover:text-gold"

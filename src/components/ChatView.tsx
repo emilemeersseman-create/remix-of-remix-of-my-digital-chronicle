@@ -7,6 +7,8 @@ import { promptMessages, shouldRecord, unrecordedMessages } from "@/lib/memory";
 import { contentForAI, earlierPictureNotes, picturesToDescribe } from "@/lib/picture-notes";
 import { addPicture, loadPicture } from "@/lib/pictures";
 import { storage } from "@/lib/storage";
+import { narrator } from "@/lib/narrator";
+import { ReadAloud } from "@/components/ReadAloud";
 import type { Campaign, ChatMessage, Picture } from "@/lib/types";
 
 interface Props {
@@ -64,6 +66,16 @@ export function ChatView({ campaign, onUpdate }: Props) {
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
   }, [campaign.messages.length, loading]);
+
+  // Leaving a chronicle silences it, and stops a late reply from being read.
+  const shownId = useRef<string | null>(null);
+  useEffect(() => {
+    shownId.current = campaign.id;
+    return () => {
+      shownId.current = null;
+      narrator.stop();
+    };
+  }, [campaign.id]);
 
   // Kick off opening narration when campaign is brand new.
   useEffect(() => {
@@ -160,6 +172,7 @@ export function ChatView({ campaign, onUpdate }: Props) {
       working = { ...working, messages: [...working.messages, aiMsg] };
       storage.save(working);
       onUpdate(working);
+      if (shownId.current === working.id) narrator.autoRead(aiMsg.id, aiMsg.content);
       if (seen.missed) setError(PICTURE_MISSED);
 
       // Fold new messages into the record. Each message is folded exactly once, so
@@ -228,7 +241,7 @@ export function ChatView({ campaign, onUpdate }: Props) {
             </div>
           )}
           {campaign.messages.map((m) => (
-            <MessageItem key={m.id} role={m.role} content={m.content} pictures={m.pictures} />
+            <MessageItem key={m.id} id={m.id} role={m.role} content={m.content} pictures={m.pictures} />
           ))}
           {loading && (
             <div className="divider-ornament text-sm italic">
@@ -339,10 +352,12 @@ function PictureView({ picture, className }: { picture: Picture; className: stri
 }
 
 const MessageItem = memo(function MessageItem({
+  id,
   role,
   content,
   pictures,
 }: {
+  id: string;
   role: string;
   content: string;
   pictures?: Picture[];
@@ -350,6 +365,9 @@ const MessageItem = memo(function MessageItem({
   return role === "assistant" ? (
     <article className="prose-chronicle">
       <ReactMarkdown>{content}</ReactMarkdown>
+      <div className="mt-3">
+        <ReadAloud id={id} text={content} />
+      </div>
     </article>
   ) : (
     <div className="flex justify-end">
