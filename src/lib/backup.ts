@@ -18,11 +18,33 @@ const RW: Access = { mode: "readwrite" };
 const WAIT = 1500;
 
 interface BackupState {
-  /** paused: the browser wants the player's permission again. */
-  status: "unsupported" | "off" | "on" | "paused";
+  /** paused: the browser wants the player's permission again. framed: inside another page, where folders can't be chosen. */
+  status: "unsupported" | "framed" | "off" | "on" | "paused";
   folder?: string;
   savedAt?: number;
+  /** A backup went wrong. */
   error?: string;
+  /** What to do while choosing or allowing a folder, or why that did not work. */
+  help?: string;
+}
+
+const CHOOSING =
+  "Pick a folder in the window that opened, then allow this site to save changes when the browser asks.";
+const NOT_CHOSEN =
+  "No folder was set. The browser refuses main folders such as Documents, Desktop, Downloads or a whole drive, so make a new folder inside Documents, for example Chronicle backups, and pick that one. Then allow this site to save changes when the browser asks. If it never asks, click the icon to the left of the web address and allow file editing for this site.";
+const NOT_ALLOWED =
+  "The browser did not give permission for the folder. Try again and allow it. If it never asks, click the icon to the left of the web address and allow file editing for this site.";
+
+/** Why the folder window failed, and what to do. */
+function whyNot(e: unknown): string {
+  const name = e instanceof DOMException ? e.name : "";
+  // The browser gives this same answer for closing the window, a protected folder and a refused permission.
+  if (name === "AbortError") return NOT_CHOSEN;
+  if (name === "NotAllowedError")
+    return "A folder window is already open. It may be behind this one. Finish or close it first.";
+  if (name === "SecurityError")
+    return "The browser blocked the folder window. Open the app in its own tab, and click the button again.";
+  return `That folder could not be used (${e instanceof Error ? e.message : String(e)}). Try another one.`;
 }
 
 const START: BackupState = { status: "off" };
@@ -84,6 +106,7 @@ export const backup = {
   async start(from: typeof source) {
     source = from;
     if (!picker()) return set({ status: "unsupported" });
+    if (window.self !== window.top) return set({ status: "framed" });
     try {
       folder = (await browserDb.get("settings", HANDLE)) as Folder | undefined;
       if (!folder) return;
@@ -96,19 +119,29 @@ export const backup = {
   },
 
   async choose() {
+    set({ help: CHOOSING });
+    let chosen: Folder;
     try {
-      folder = await picker()!({ ...RW, id: "chronicle-backups" });
-      set({ status: "on", folder: folder.name, error: undefined });
-      backUpAll();
-      await browserDb.put("settings", HANDLE, folder);
+      chosen = await picker()!({ ...RW, id: "chronicle-backups" });
     } catch (e) {
-      if (e instanceof DOMException && e.name === "AbortError") return; // closed without choosing
-      console.error(e);
+      console.error("no backup folder:", e);
+      return set({ help: whyNot(e) });
+    }
+    folder = chosen;
+    set({
+      status: "on",
+      folder: chosen.name,
+      savedAt: undefined,
+      error: undefined,
+      help: undefined,
+    });
+    backUpAll();
+    try {
+      await browserDb.put("settings", HANDLE, chosen);
+    } catch (e) {
+      console.error("backup folder could not be remembered:", e);
       set({
-        error:
-          e instanceof DOMException && e.name === "SecurityError"
-            ? "Folders can't be chosen inside the Lovable preview. Open the app in its own tab."
-            : "That folder could not be used. Try another one.",
+        help: "Backups work now, but the browser could not remember the folder. Choose it again next time you open the app.",
       });
     }
   },
@@ -117,15 +150,21 @@ export const backup = {
   async resume() {
     if (!folder) return;
     const answer = await folder.requestPermission(RW).catch(() => "denied");
-    if (answer !== "granted") return;
-    set({ status: "on", error: undefined });
+    if (answer !== "granted") return set({ help: NOT_ALLOWED });
+    set({ status: "on", error: undefined, help: undefined });
     backUpAll();
   },
 
   async stop() {
     folder = undefined;
     waiting.clear();
-    set({ status: "off", folder: undefined, savedAt: undefined, error: undefined });
+    set({
+      status: "off",
+      folder: undefined,
+      savedAt: undefined,
+      error: undefined,
+      help: undefined,
+    });
     await browserDb.remove("settings", HANDLE).catch(() => {});
   },
 
