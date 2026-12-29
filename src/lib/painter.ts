@@ -15,8 +15,8 @@ export interface Painting {
   image: string;
   /** True when the first painter declined the scene. */
   second: boolean;
-  /** True when both declined the scene as written, and a milder version was painted. */
-  milder?: boolean;
+  /** 0 when painted as written; otherwise which of the milder versions was painted, 1 being the closest. */
+  milder?: number;
 }
 
 /** Someone's face, to be recognised in the picture. */
@@ -86,9 +86,13 @@ async function call(path: string, key: string, body: object): Promise<Response> 
 /** What both image models answer to a scene they will not paint. */
 const DECLINED = "Neither image model would make this picture. Try again with something else.";
 
-/** How a declined scene is told again: first as close to the original as possible, then more carefully. */
+const CLOSE =
+  "Stay as close to the original as you can. Keep its centrepiece, how people sit, stand or lie, their expressions, the light, the colours, the materials, the mood and all objects. Wounds are seen from further away or in shadow. Children are always fully dressed.";
+
+/** How a declined scene is told again: each version is a little more careful than the one before. */
 const VERSIONS = [
-  "Stay as close to the original as you can. Keep its centrepiece, how people sit, stand or lie, their expressions, the light, the colours, the materials, the mood and all objects. Change only this: whoever is naked, also in a painting or statue, is now covered, in the way that looks most natural there: a loosely draped cloth or sheet, a robe slipping off a shoulder, swimwear, or plain underwear. Say which, and describe it in a few plain words. Wounds are seen from further away or in shadow. Children are always fully dressed.",
+  `${CLOSE} Change only this: an adult who is naked, also in a painting or statue, is wrapped in a draped cloth, a sheet or a robe that covers them from the chest to the thighs, with shoulders, arms and lower legs free. Describe its fabric, colour and folds.`,
+  `${CLOSE} Change only this: an adult who is naked, also in a painting or statue, is lightly dressed instead: a sleeveless evening gown with an open back, a summer dress, a swimsuit, or bare-chested in trousers for a man, whichever fits the time and place best. Describe the fabric and colour.`,
   "Make it a version for a general audience. Keep the place, the light, the mood, the objects and what the scene is about, but everybody is fully dressed, in clothes that fit the time and place, people in paintings and statues too, and nobody is seen wounded or dead.",
 ];
 
@@ -103,7 +107,7 @@ async function milder(scene: string, key: string, version: string): Promise<stri
         messages: [
           {
             role: "user",
-            content: `Describe one moment from the scene below for a photographer, in at most 200 words, in English. ${version} Name everyone who is there. Keep "you" for the player. Describe only what is seen, without saying what was changed or left out.\n\n${scene.slice(0, 12000)}`,
+            content: `Describe one moment from the scene below for a photographer, in at most 200 words, in English. ${version} Name everyone who is there. Keep "you" for the player. Describe only what is seen in this version, clothes included, in plain and neutral words, without saying what was changed, covered or left out.\n\n${scene.slice(0, 12000)}`,
           },
         ],
         ...extra,
@@ -118,7 +122,7 @@ async function milder(scene: string, key: string, version: string): Promise<stri
   return text;
 }
 
-/** Paint a scene. A second model tries when the first declines it, and after that a milder version is painted, or a milder one still. */
+/** Paint a scene. A second model tries when the first declines it, and after that milder versions, the closest one first. */
 export async function paint(scene: string, key: string, faces: KnownFace[] = []): Promise<Painting> {
   const attempts = [
     async () => painterPrompt(scene, faces),
@@ -126,9 +130,10 @@ export async function paint(scene: string, key: string, faces: KnownFace[] = [])
   ];
   for (const [i, prompt] of attempts.entries()) {
     try {
-      return { ...(await paintPrompt(await prompt(), key, { faces })), milder: i > 0 };
+      return { ...(await paintPrompt(await prompt(), key, { faces })), milder: i };
     } catch (e) {
       if (!(e instanceof Error) || e.message !== DECLINED) throw e;
+      console.error(`scene declined, version ${i} of ${VERSIONS.length}`);
     }
   }
   throw new Error(DECLINED);

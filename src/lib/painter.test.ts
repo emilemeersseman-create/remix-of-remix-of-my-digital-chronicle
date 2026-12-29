@@ -31,15 +31,15 @@ function answers(accept: (prompt: string) => boolean) {
 
 test("a scene that both models decline is painted in a milder version", async () => {
   const calls = answers((p) => p.includes("lady in velvet"));
-  expect(await paint("A naked woman in a painting.", "k")).toMatchObject({ milder: true, second: false });
+  expect(await paint("A naked woman in a painting.", "k")).toMatchObject({ milder: 1, second: false });
   expect(calls).toEqual(["first", "second", "words", "first"]);
 });
 
 test("a scene that is accepted is not changed, and refusing twice ends it", async () => {
   let calls = answers(() => true);
-  expect((await paint("A bar.", "k")).milder).toBe(false);
+  expect((await paint("A bar.", "k")).milder).toBe(0);
   expect(calls).toEqual(["first"]);
   calls = answers(() => false);
   await expect(paint("A bar.", "k")).rejects.toThrow("Neither image model");
-  expect(calls).toHaveLength(8);
+  expect(calls).toHaveLength(11);
 });
