@@ -166,6 +166,16 @@ export interface Portrait {
   from: "painted" | "uploaded";
 }
 
+/** A character who narrates the campaign instead of the app's own narrator. */
+export interface CharacterNarrator {
+  name: string;
+  voice: "woman" | "man";
+  /** A picture for narrating only. Without it, the character's portrait is shown. */
+  image?: string;
+  /** Where the lips are, and in which picture. */
+  lips?: { of: string; mouth: { x: number; y: number; width: number } };
+}
+
 export interface Campaign {
   id: string;
   title: string;
@@ -198,6 +208,7 @@ export interface Campaign {
   asides?: Aside[];
   /** Faces by the lower-case name of whom they show. Never sent to the AI. */
   portraits?: Record<string, Portrait>;
+  narrator?: CharacterNarrator;
   /** For a "what if" path: the campaign it was copied from, and how many messages they share. */
   branch?: { from: string; at: number };
   /** Oldest first. The older ones are spaced out. */

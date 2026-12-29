@@ -1,0 +1,108 @@
+import { afterEach, expect, test } from "bun:test";
+
+interface Said {
+  text: string;
+  voice: string;
+}
+const said: Said[] = [];
+/** What happens to each utterance in turn: an error, silence, or (when used up) normal speech. */
+let trouble: (string | null)[] = [];
+
+class Utterance {
+  voice!: { name: string };
+  onstart?: () => void;
+  onend?: () => void;
+  onboundary?: (e: { name: string; charIndex: number }) => void;
+  onerror?: (e: { error: string }) => void;
+  constructor(public text: string) {}
+}
+let waiting: Utterance[] = [];
+let busy = false;
+function next() {
+  const u = waiting[0];
+  if (!u || busy) return;
+  busy = true;
+  setTimeout(() => {
+    if (waiting[0] !== u) return;
+    const error = trouble.shift();
+    if (error) {
+      const [when, code] = error.split(":");
+      if (when === "late") {
+        u.onstart?.();
+        u.onboundary?.({ name: "word", charIndex: u.text.indexOf(" ") + 1 });
+      }
+      u.onerror?.({ error: code });
+      return;
+    }
+    said.push({ text: u.text, voice: u.voice.name });
+    u.onstart?.();
+    u.onend?.();
+    waiting.shift();
+    busy = false;
+    next();
+  }, 1);
+}
+const voice = (name: string, localService: boolean) => ({ name, localService, lang: "en-US" });
+const speechSynthesis = {
+  speaking: false,
+  getVoices: () => [
+    voice("Microsoft Ava Online (Natural) - English (United States)", false),
+    voice("Microsoft Aria Online (Natural) - English (United States)", false),
+    voice("Microsoft Zira - English (United States)", true),
+  ],
+  cancel() {
+    waiting = [];
+    busy = false;
+  },
+  speak(u: Utterance) {
+    waiting.push(u);
+    next();
+  },
+};
+Object.assign(globalThis, { window: { speechSynthesis }, SpeechSynthesisUtterance: Utterance });
+const { narrator, narratorState } = await import("./narrator");
+
+const TEXT = "The rain fell on the quay.\nClara waited at the door.\nNobody came.";
+async function read() {
+  said.length = 0;
+  await narrator.play("m", TEXT);
+  for (let i = 0; i < 800 && narratorState().speakingId; i++)
+    await new Promise((r) => setTimeout(r, 5));
+}
+afterEach(() => {
+  narrator.stop();
+  trouble = [];
+  delete (globalThis as { window?: unknown }).window;
+  Object.assign(globalThis, { window: { speechSynthesis } });
+});
+
+test("a voice that fails once goes on where it stopped", async () => {
+  trouble = [null, "late:synthesis-failed"];
+  await read();
+  expect(narratorState().error).toBeNull();
+  expect(said.map((s) => s.text)).toEqual([
+    "The rain fell on the quay.",
+    "waited at the door.",
+    "Nobody came.",
+  ]);
+  expect(new Set(said.map((s) => s.voice)).size).toBe(1);
+});
+
+test("a voice that keeps failing is replaced, and only then is there a message", async () => {
+  trouble = ["early:network", "early:network", "early:network"];
+  await read();
+  expect(narratorState().error).toBeNull();
+  expect(said).toHaveLength(3);
+  expect(said[0].voice).not.toContain("Ava");
+  trouble = Array(9).fill("early:network");
+  await read();
+  expect(narratorState().error?.text).toContain("network");
+  expect(narratorState().speakingId).toBeNull();
+}, 20000);
+
+test("a browser that blocks sound is not asked again", async () => {
+  trouble = ["early:not-allowed"];
+  await read();
+  expect(narratorState().error?.text).toContain("blocked");
+  expect(said).toHaveLength(0);
+});

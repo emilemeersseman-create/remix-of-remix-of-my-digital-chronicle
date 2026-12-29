@@ -1,3 +1,4 @@
+import { pictureMark } from "./picture-mark";
 import type { NarratorFace } from "./narrator-face";
 import type { Mouth } from "./talking-photo";
 
@@ -56,10 +57,7 @@ export function narratorFromFile(file: Uint8Array): PicturedFace | null {
 }
 
 /** The same picture always gets the same name, so saving it twice leaves one file. */
-export function narratorFileName(face: PicturedFace): string {
-  let hash = 5381;
-  for (let i = 0; i < face.image.length; i++) hash = (hash * 33 + face.image.charCodeAt(i)) >>> 0;
-  return `narrator-${hash.toString(16).padStart(8, "0")}.jpg`;
-}
+export const narratorFileName = (face: PicturedFace): string =>
+  `narrator-${pictureMark(face.image)}.jpg`;
 
 export const isNarratorFile = (name: string) => /^narrator-.*\.jpe?g$/i.test(name);

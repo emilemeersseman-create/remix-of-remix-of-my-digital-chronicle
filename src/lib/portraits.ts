@@ -1,6 +1,6 @@
 import { namedCard } from "./characters";
 import { loadForPortrait } from "./pictures";
-import { squarePicture } from "./square";
+import { squarePicture, type Crop } from "./square";
 import type { Campaign, Portrait, WorldState } from "./types";
 
 /** Small enough to keep inside the campaign, so portraits come along in backups, files and "what if" paths. */
@@ -33,8 +33,9 @@ export function withPortrait(c: Campaign, name: string, portrait: Portrait | nul
 export async function portraitFrom(
   source: Blob | string,
   from: Portrait["from"],
+  crop?: Crop,
 ): Promise<Portrait> {
-  return { image: await squarePicture(source, SIZE), from };
+  return { image: await squarePicture(source, SIZE, crop), from };
 }
 
 interface Lineage {

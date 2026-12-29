@@ -1,5 +1,32 @@
-/** A square JPEG of a picture, cut a little above the middle, where a face usually is. */
-export async function squarePicture(source: Blob | string, size: number): Promise<string> {
+/** The square part of a picture to keep, in the picture's own pixels. */
+export interface Crop {
+  x: number;
+  y: number;
+  side: number;
+}
+
+/** The biggest square, cut a little above the middle, where a face usually is. */
+export function startCrop(width: number, height: number): Crop {
+  const side = Math.min(width, height);
+  return { x: (width - side) / 2, y: (height - side) * 0.25, side };
+}
+
+/** Keep the square inside the picture. */
+export function fitCrop(crop: Crop, width: number, height: number): Crop {
+  const side = Math.min(crop.side, width, height);
+  const inside = (at: number, length: number) => Math.min(Math.max(0, at), length - side);
+  return { x: inside(crop.x, width), y: inside(crop.y, height), side };
+}
+
+/** Pictures cut out very small are enlarged to this, so that they stay smooth. */
+const SMALLEST = 448;
+
+/** A square JPEG of a picture: the part the player chose, or the usual one. */
+export async function squarePicture(
+  source: Blob | string,
+  size: number,
+  chosen?: Crop,
+): Promise<string> {
   const blob = typeof source === "string" ? await (await fetch(source)).blob() : source;
   let bitmap: ImageBitmap;
   try {
@@ -7,24 +34,17 @@ export async function squarePicture(source: Blob | string, size: number): Promis
   } catch {
     throw new Error("That picture could not be opened. Choose a JPEG, PNG, WebP or GIF picture.");
   }
-  const side = Math.min(bitmap.width, bitmap.height);
+  const { x, y, side } = chosen
+    ? fitCrop(chosen, bitmap.width, bitmap.height)
+    : startCrop(bitmap.width, bitmap.height);
   const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = Math.min(size, side);
+  canvas.width = canvas.height = Math.min(size, Math.max(SMALLEST, Math.round(side)));
   const context = canvas.getContext("2d");
   if (!context) throw new Error("This browser cannot prepare pictures.");
+  context.imageSmoothingQuality = "high";
   context.fillStyle = "#fff";
   context.fillRect(0, 0, canvas.width, canvas.height);
-  context.drawImage(
-    bitmap,
-    (bitmap.width - side) / 2,
-    (bitmap.height - side) * 0.25,
-    side,
-    side,
-    0,
-    0,
-    canvas.width,
-    canvas.height,
-  );
+  context.drawImage(bitmap, x, y, side, side, 0, 0, canvas.width, canvas.height);
   bitmap.close();
   return canvas.toDataURL("image/jpeg", 0.86);
 }

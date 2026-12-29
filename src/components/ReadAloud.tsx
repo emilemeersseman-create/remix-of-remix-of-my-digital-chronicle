@@ -5,7 +5,7 @@ import { narrator, useNarrator } from "@/lib/narrator";
 export function ReadAloud({ id, text }: { id: string; text: string }) {
   const speaking = useNarrator((s) => s.speakingId === id);
   const error = useNarrator((s) => (s.error?.id === id ? s.error.text : null));
-  const label = speaking ? "Stop reading" : "Read aloud in a female voice";
+  const label = speaking ? "Stop reading" : "Read aloud";
   return (
     <div>
       <Button

@@ -6,6 +6,8 @@ export interface VoiceLike {
 /** Languages the narrator can read. */
 export type Language = "en" | "nl";
 
+export type Gender = "woman" | "man";
+
 // Edge's online "Natural" voices, warmest and most expressive first.
 const ENGLISH_ORDER = [
   "Ava",
@@ -22,11 +24,17 @@ const ENGLISH_ORDER = [
   "Molly",
   "Neerja",
 ];
-const NATURAL_ORDER: Record<Language, string[]> = {
+const WOMEN: Record<Language, string[]> = {
   en: ENGLISH_ORDER,
   // Dena is Flemish, Colette and Fenna are from the Netherlands. Ava and Emma are multilingual.
   nl: ["Dena", "Colette", "Fenna", "Ava", "Emma"],
 };
+// For a character who narrates. Andrew and Brian are multilingual.
+const MEN: Record<Language, string[]> = {
+  en: ["Andrew", "Brian", "Christopher", "Ryan", "Eric", "Guy", "Steffan", "Roger", "Thomas", "William", "Liam", "Connor"],
+  nl: ["Arnaud", "Maarten", "Andrew", "Brian"],
+};
+const NATURAL_ORDER = { woman: WOMEN, man: MEN };
 /** Edge's multilingual voices are listed as English, but read other languages too. */
 const isMultilingual = (voice: VoiceLike) => /Multilingual/.test(voice.name);
 // Older device voices, used only when no natural voice exists.
@@ -39,27 +47,36 @@ function naturalName(voice: VoiceLike): string | undefined {
   return /^Microsoft ([A-Z][a-z]+)/.exec(voice.name)?.[1];
 }
 
-const DEVICE_VOICE: Record<Language, RegExp> = { en: ENGLISH_DEVICE, nl: /\bfemale\b|\b(ellen|claire)\b/i };
+const DEVICE_VOICE: Record<Gender, Record<Language, RegExp>> = {
+  woman: { en: ENGLISH_DEVICE, nl: /\bfemale\b|\b(ellen|claire)\b/i },
+  man: {
+    en: /\bmale\b|\b(david|mark|george|james|richard|daniel|alex|fred|oliver|arthur|aaron)\b/i,
+    nl: /\bmale\b|\b(frank|bart|xander)\b/i,
+  },
+};
 
-function rank(voice: VoiceLike, language: Language): number {
+function rank(voice: VoiceLike, language: Language, gender: Gender): number {
   // Edge has shipped versions that list voices with missing names or languages.
   if (!voice.name || !voice.lang) return -1;
   if (!voice.lang.toLowerCase().startsWith(language) && !isMultilingual(voice)) return -1;
   const natural = naturalName(voice);
-  if (natural) return NATURAL_ORDER[language].indexOf(natural);
-  return DEVICE_VOICE[language].test(voice.name) ? NATURAL_ORDER[language].length : -1;
+  if (natural) return NATURAL_ORDER[gender][language].indexOf(natural);
+  return DEVICE_VOICE[gender][language].test(voice.name) ? NATURAL_ORDER[gender][language].length : -1;
 }
 
 export function isNatural(voice: VoiceLike): boolean {
   return naturalName(voice) !== undefined;
 }
 
-/** Female voices of a language, best sounding first. Never includes male voices. */
-export function femaleVoices<T extends VoiceLike>(voices: T[], language: Language = "en"): T[] {
+/** Voices of women or men in a language, best sounding first. Never mixes the two. */
+export function voicesOf<T extends VoiceLike>(voices: T[], language: Language, gender: Gender): T[] {
   return voices
-    .filter((v) => rank(v, language) >= 0)
-    .sort((a, b) => rank(a, language) - rank(b, language));
+    .filter((v) => rank(v, language, gender) >= 0)
+    .sort((a, b) => rank(a, language, gender) - rank(b, language, gender));
 }
+
+export const femaleVoices = <T extends VoiceLike>(voices: T[], language: Language = "en"): T[] =>
+  voicesOf(voices, language, "woman");
 
 /** The voice the player chose if this device has it, otherwise the best one. */
 export function selectFemaleVoice<T extends VoiceLike>(

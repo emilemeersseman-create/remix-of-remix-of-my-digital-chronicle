@@ -7,6 +7,9 @@ export interface Mouth {
   width: number;
 }
 
+/** Where the lips usually are in a portrait. Used when the AI could not find them. */
+export const USUAL_MOUTH: Mouth = { x: 0.5, y: 0.6, width: 0.15 };
+
 export interface Pixels {
   data: Uint8ClampedArray;
   width: number;

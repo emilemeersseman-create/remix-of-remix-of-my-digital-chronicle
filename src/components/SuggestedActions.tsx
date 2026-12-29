@@ -22,7 +22,7 @@ export function SuggestedActions({ suggestions, disabled, onPick }: Props) {
           variant="outline"
           disabled={disabled}
           onClick={() => onPick(text)}
-          className="h-auto w-[78%] shrink-0 snap-start items-start sm:w-auto justify-start whitespace-normal border-gold/40 px-3 py-2 text-left font-serif text-sm font-normal leading-snug text-foreground/90 hover:bg-gold/10 hover:text-gold"
+          className="h-auto w-[78%] shrink-0 snap-start items-start sm:w-auto justify-start whitespace-normal border-gold/40 px-4 py-3 text-left font-serif text-base font-normal leading-snug 2xl:text-lg 2xl:leading-snug text-foreground/90 hover:bg-gold/10 hover:text-gold"
         >
           <span className="min-w-0 break-words">{text}</span>
         </Button>

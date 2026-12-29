@@ -1,12 +1,14 @@
 import { useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { Face } from "@/components/Face";
+import { PictureCropper } from "@/components/PictureCropper";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { whyFailed } from "@/lib/ai-errors";
 import { pastedPictures } from "@/lib/pasted";
 import { paintPortrait } from "@/lib/portrait.functions";
 import { personForPainter, portraitFrom, portraitOf, withPortrait } from "@/lib/portraits";
+import type { Crop } from "@/lib/square";
 import type { Campaign, Portrait } from "@/lib/types";
 
 interface Props {
@@ -20,6 +22,8 @@ interface Props {
 /** See someone's face up close, choose a picture for it, or have one painted. */
 export function PortraitDialog({ campaign, name, onChange, onClose }: Props) {
   const [painting, setPainting] = useState(false);
+  /** A picture that is being moved and sized. */
+  const [chosen, setChosen] = useState<File | null>(null);
   const [error, setError] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
   const runPaint = useServerFn(paintPortrait);
@@ -27,11 +31,16 @@ export function PortraitDialog({ campaign, name, onChange, onClose }: Props) {
 
   const give = (p: Portrait | null) => onChange((c) => withPortrait(c, name, p));
 
-  const choose = async (file?: File) => {
+  const choose = (file?: File) => {
     if (!file || painting) return;
     setError("");
+    setChosen(file);
+  };
+
+  const keep = async (file: File, crop: Crop) => {
     try {
-      give(await portraitFrom(file, "uploaded"));
+      give(await portraitFrom(file, "uploaded", crop));
+      setChosen(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : "That picture could not be used.");
     }
@@ -53,9 +62,29 @@ export function PortraitDialog({ campaign, name, onChange, onClose }: Props) {
     }
   };
 
+  if (chosen)
+    return (
+      <Dialog open onOpenChange={(open) => !open && setChosen(null)}>
+        <DialogContent className="max-h-[92vh] max-w-lg overflow-y-auto">
+          <DialogTitle className="font-serif text-2xl font-medium">{name}</DialogTitle>
+          <DialogDescription>Put the face inside the box.</DialogDescription>
+          <PictureCropper
+            file={chosen}
+            onDone={(crop) => void keep(chosen, crop)}
+            onCancel={() => setChosen(null)}
+          />
+          {error && (
+            <p role="alert" className="text-sm text-destructive">
+              {error}
+            </p>
+          )}
+        </DialogContent>
+      </Dialog>
+    );
+
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-w-md" onPaste={(e) => void choose(pastedPictures(e)[0])}>
+      <DialogContent className="max-w-md" onPaste={(e) => choose(pastedPictures(e)[0])}>
         <DialogTitle className="font-serif text-2xl font-medium">{name}</DialogTitle>
         <div className="flex justify-center py-2">
           {portrait ? (
@@ -81,7 +110,7 @@ export function PortraitDialog({ campaign, name, onChange, onClose }: Props) {
           onChange={(e) => {
             const file = e.target.files?.[0];
             e.target.value = "";
-            void choose(file);
+            choose(file);
           }}
         />
         <div className="flex flex-wrap gap-2">

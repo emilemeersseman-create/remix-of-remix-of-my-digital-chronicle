@@ -1,9 +1,19 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useServerFn } from "@tanstack/react-start";
 import { DrawnNarrator } from "@/components/DrawnNarrator";
 import { NarratorFaceDialog } from "@/components/NarratorFaceDialog";
+import { Face } from "@/components/Face";
 import { TalkingPhoto } from "@/components/TalkingPhoto";
+import { narratorOf, withLips } from "@/lib/campaign-narrator";
 import { narrator, useNarrator } from "@/lib/narrator";
 import { useNarratorFace, type NarratorFace } from "@/lib/narrator-face";
+import { pictureMark } from "@/lib/picture-mark";
+import { findMouth } from "@/lib/portrait.functions";
+import { USUAL_MOUTH } from "@/lib/talking-photo";
+import type { Campaign } from "@/lib/types";
+
+/** Pictures the AI has already looked at, or is looking at now. */
+const looked = new Set<string>();
 
 /** The narrator's picture in candlelight. */
 export function NarratorPicture({ face }: { face: NarratorFace }) {
@@ -26,6 +36,8 @@ export function NarratorPicture({ face }: { face: NarratorFace }) {
 }
 
 interface Props {
+  campaign: Campaign;
+  onChange: (change: (c: Campaign) => Campaign) => void;
   /** The newest reply, which the button reads. */
   latest?: { id: string; text: string };
   /** A small picture in one row, for when there is little room. */
@@ -33,8 +45,25 @@ interface Props {
 }
 
 /** The narrator beside the story, with a button to have the newest reply read. */
-export function NarratorFigure({ latest, compact }: Props) {
-  const face = useNarratorFace();
+export function NarratorFigure({ campaign, onChange, latest, compact }: Props) {
+  const usual = useNarratorFace();
+  const person = narratorOf(campaign);
+  const face = person ? person.face : usual;
+  const voice = person?.voice ?? "woman";
+  useEffect(() => narrator.speakAs(voice), [voice]);
+
+  // A character who narrates has to speak, also after getting another portrait. One small look by the AI per picture.
+  const runFind = useServerFn(findMouth);
+  const unread = person?.face && !person.face.mouth ? person.face.image : null;
+  useEffect(() => {
+    if (!unread || looked.has(pictureMark(unread))) return;
+    looked.add(pictureMark(unread));
+    runFind({ data: { image: unread } })
+      .then(({ mouth }) => onChange((c) => withLips(c, unread, mouth ?? USUAL_MOUTH)))
+      .catch((e) => console.error("the lips were not found:", e));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [unread]);
+
   const speaking = useNarrator((s) => s.speakingId !== null);
   const [choosing, setChoosing] = useState(false);
 
@@ -56,7 +85,7 @@ export function NarratorFigure({ latest, compact }: Props) {
       onClick={() => setChoosing(true)}
       className="text-sm text-muted-foreground underline-offset-4 hover:text-gold hover:underline"
     >
-      Change her face
+      Change narrator
     </button>
   );
 
@@ -72,8 +101,17 @@ export function NarratorFigure({ latest, compact }: Props) {
             : "h-[min(21rem,42vh)] overflow-hidden rounded border border-border"
         }
       >
-        <NarratorPicture face={face} />
+        {face ? (
+          <NarratorPicture face={face} />
+        ) : (
+          <div className="flex h-full items-center justify-center bg-secondary/40">
+            <Face name={person?.name ?? ""} size={compact ? 52 : 160} />
+          </div>
+        )}
       </div>
+      {person && !compact && (
+        <p className="-mb-1 truncate font-serif text-xl text-foreground">{person.name}</p>
+      )}
       {compact ? (
         button
       ) : (
@@ -82,7 +120,13 @@ export function NarratorFigure({ latest, compact }: Props) {
           {button}
         </div>
       )}
-      {choosing && <NarratorFaceDialog onClose={() => setChoosing(false)} />}
+      {choosing && (
+        <NarratorFaceDialog
+          campaign={campaign}
+          onChange={onChange}
+          onClose={() => setChoosing(false)}
+        />
+      )}
     </section>
   );
 }

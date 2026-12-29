@@ -77,6 +77,7 @@ export function CampaignHeader({ campaign, allCampaigns, onSwitch, onNew, onDele
         asides: Array.isArray(parsed.asides) ? parsed.asides : undefined,
         branch: parsed.branch,
         portraits: parsed.portraits,
+        narrator: parsed.narrator,
         form: parsed.form,
         origin: parsed.origin,
       };

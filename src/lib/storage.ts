@@ -105,7 +105,7 @@ const saves = createSaves(
     write: (list) =>
       localStorage.setItem(
         KEY,
-        JSON.stringify(list.map((c) => ({ ...c, checkpoints: c.checkpoints?.slice(-RECENT), portraits: undefined }))),
+        JSON.stringify(list.map((c) => ({ ...c, checkpoints: c.checkpoints?.slice(-RECENT), portraits: undefined, narrator: c.narrator && { ...c.narrator, image: undefined } }))),
       ),
     spareKeys: [BACKUP, ARCHIVE],
   },

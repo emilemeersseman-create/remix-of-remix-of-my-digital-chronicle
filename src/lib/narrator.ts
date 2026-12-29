@@ -1,6 +1,15 @@
 import { useSyncExternalStore } from "react";
 import { mouthOpening, type Word } from "@/lib/mouth";
-import { languageOf, selectFemaleVoice, speechChunks, spokenText, stripLedger } from "@/lib/speech";
+import {
+  languageOf,
+  selectFemaleVoice,
+  speechChunks,
+  spokenText,
+  stripLedger,
+  voicesOf,
+  type Gender,
+  type Language,
+} from "@/lib/speech";
 
 // One shared narrator for the whole app, using the browser's own voices.
 // It never calls an AI service, so reading aloud costs no credits.
@@ -43,6 +52,10 @@ function loadSettings(): NarratorSettings {
 let state: NarratorState = SERVER_STATE;
 let started = false;
 let run = 0;
+/** Whose voice reads: the narrator is a woman, but a character who narrates may be a man. */
+let gender: Gender = "woman";
+/** Waits for a voice that stays silent, or for the next try. */
+let watch: ReturnType<typeof setTimeout> | undefined;
 // Held so the browser doesn't garbage-collect utterances before they finish.
 let queue: SpeechSynthesisUtterance[] = [];
 const listeners = new Set<() => void>();
@@ -80,9 +93,118 @@ async function voicesReady(): Promise<SpeechSynthesisVoice[]> {
   return [];
 }
 
+/** The chosen voice, then the ones to fall back on: another natural voice, and one that needs no internet. */
+function helpers(
+  voices: SpeechSynthesisVoice[],
+  chosen: SpeechSynthesisVoice,
+  language: Language,
+): SpeechSynthesisVoice[] {
+  const others = voicesOf(voices, language, gender).filter((v) => v !== chosen);
+  const offline = others.find((v) => v.localService);
+  return [...new Set([chosen, others[0], offline])].filter((v) => v !== undefined);
+}
+
+/** Waiting times before the same voice is tried again. */
+const RETRIES = [250, 1200];
+/** Online voices sometimes never start, and don't report that either. */
+const TOO_QUIET = 10_000;
+
+/**
+ * Read the parts one after another. Edge's natural voices come over the
+ * internet and now and then drop out, so a part that fails is picked up again
+ * at the last word heard, first with the same voice and then with another.
+ */
+function speak(
+  parts: string[],
+  voices: SpeechSynthesisVoice[],
+  current: number,
+  fail: (text: string) => void,
+) {
+  let left = parts;
+  let failures = 0;
+  let round = 0;
+
+  const begin = () => {
+    const mine = ++round;
+    const active = () => current === run && mine === round;
+    let heard = 0;
+    clearTimeout(watch);
+
+    const trouble = (code: string) => {
+      if (!active()) return;
+      round++;
+      clearTimeout(watch);
+      silence();
+      queue = [];
+      window.speechSynthesis.cancel();
+      console.error("reading aloud stopped:", code, voices[0].name);
+      if (code === "not-allowed")
+        return fail(
+          "Your browser blocked automatic reading. Press the speaker button to start it.",
+        );
+      left = [left[0].slice(heard), ...left.slice(1)];
+      let wait = RETRIES[failures++];
+      if (wait === undefined) {
+        if (voices.length === 1)
+          return fail(
+            `The voice stopped (${code}). Check your internet connection and try again, or choose another voice in the Narrator menu.`,
+          );
+        voices = voices.slice(1);
+        failures = RETRIES.length;
+        wait = RETRIES[0];
+      }
+      watch = setTimeout(() => current === run && begin(), wait);
+    };
+    const listenFor = () => {
+      clearTimeout(watch);
+      watch = setTimeout(() => trouble("no sound"), TOO_QUIET);
+    };
+
+    queue = left.map((part) => {
+      const utterance = new SpeechSynthesisUtterance(part);
+      utterance.voice = voices[0];
+      utterance.lang = voices[0].lang;
+      utterance.rate = state.rate;
+      utterance.onstart = () => {
+        if (!active()) return;
+        clearTimeout(watch);
+        soundSince = performance.now();
+        word = null;
+      };
+      utterance.onboundary = (event) => {
+        if (!active() || event.name === "sentence") return;
+        const letters = /^[\p{L}\p{N}'’]+/u.exec(part.slice(event.charIndex))?.[0].length ?? 0;
+        if (letters) {
+          word = { at: performance.now(), letters };
+          heard = event.charIndex;
+        }
+      };
+      utterance.onend = () => {
+        if (!active()) return;
+        silence();
+        failures = 0;
+        heard = 0;
+        left = left.slice(1);
+        if (left.length > 0) return listenFor();
+        clearTimeout(watch);
+        queue = [];
+        set({ speakingId: null });
+      };
+      utterance.onerror = (event) => {
+        if (event.error !== "interrupted" && event.error !== "canceled") trouble(event.error);
+      };
+      return utterance;
+    });
+    listenFor();
+    for (const utterance of queue) window.speechSynthesis.speak(utterance);
+  };
+  begin();
+}
+
 export const narrator = {
   stop() {
     run++;
+    clearTimeout(watch);
     queue = [];
     silence();
     if (supported()) window.speechSynthesis.cancel();
@@ -110,56 +232,34 @@ export const narrator = {
       set({ error: { id, text } });
     };
     const text = spokenText(stripLedger(markdown));
-    const english = selectFemaleVoice(voices, state.voice);
+    const best = (language: Language, preferred: string | null) =>
+      gender === "woman"
+        ? selectFemaleVoice(voices, preferred, language)
+        : voicesOf(voices, language, "man")[0];
+    const english = best("en", state.voice);
     // Without a Dutch voice, an English one still reads the text, though with an accent.
-    const voice =
-      languageOf(text) === "nl" ? (selectFemaleVoice(voices, state.voiceNl, "nl") ?? english) : english;
+    const voice = languageOf(text) === "nl" ? (best("nl", state.voiceNl) ?? english) : english;
     if (!voice) {
       fail(
-        "No suitable female voice is available. Open the app in Microsoft Edge on your computer.",
+        gender === "woman"
+          ? "No suitable female voice is available. Open the app in Microsoft Edge on your computer."
+          : "No suitable male voice is available. Open the app in Microsoft Edge on your computer.",
       );
       return;
     }
-    queue = speechChunks(text).map((chunk) => {
-      const utterance = new SpeechSynthesisUtterance(chunk);
-      utterance.voice = voice;
-      utterance.lang = voice.lang;
-      utterance.rate = state.rate;
-      utterance.onstart = () => {
-        if (current !== run) return;
-        soundSince = performance.now();
-        word = null;
-      };
-      utterance.onboundary = (event) => {
-        if (current !== run || event.name === "sentence") return;
-        const letters = /^[\p{L}\p{N}'’]+/u.exec(chunk.slice(event.charIndex))?.[0].length ?? 0;
-        if (letters) word = { at: performance.now(), letters };
-      };
-      utterance.onend = () => {
-        if (current === run) silence();
-      };
-      utterance.onerror = (event) => {
-        if (current !== run || event.error === "interrupted" || event.error === "canceled") return;
-        fail(
-          event.error === "not-allowed"
-            ? "Your browser blocked automatic reading. Press the speaker button to start it."
-            : "Playback failed. Please try again.",
-        );
-      };
-      return utterance;
-    });
-    const last = queue.at(-1);
-    if (!last) {
+    const parts = speechChunks(text);
+    if (parts.length === 0) {
       set({ speakingId: null });
       return;
     }
-    last.onend = () => {
-      if (current !== run) return;
-      queue = [];
-      silence();
-      set({ speakingId: null });
-    };
-    for (const utterance of queue) window.speechSynthesis.speak(utterance);
+    speak(parts, helpers(voices, voice, voice === english ? "en" : "nl"), current, fail);
+  },
+
+  /** Read with a woman's or a man's voice from now on. */
+  speakAs(next: Gender) {
+    if (next === gender) return;
+    gender = next;
+    narrator.stop();
   },
 
   /** How far the narrator's mouth is open at this moment, from 0 to 1. */
@@ -181,6 +281,9 @@ export const narrator = {
     }
   },
 };
+
+/** The state as it is now, for tests. */
+export const narratorState = () => state;
 
 function subscribe(listener: () => void) {
   listeners.add(listener);

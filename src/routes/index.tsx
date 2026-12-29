@@ -99,7 +99,7 @@ function Index() {
 
   const latest = campaign.messages.filter((m) => m.role === "assistant").at(-1);
   const narratorFigure = (compact: boolean) => (
-    <NarratorFigure compact={compact} latest={latest && { id: latest.id, text: latest.content }} />
+    <NarratorFigure key={campaign.id} campaign={campaign} onChange={change(campaign.id)} compact={compact} latest={latest && { id: latest.id, text: latest.content }} />
   );
 
   return (
