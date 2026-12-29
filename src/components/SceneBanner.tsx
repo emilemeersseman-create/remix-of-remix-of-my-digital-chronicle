@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
+import { BigPicture } from "@/components/BigPicture";
 import { SceneBackdrop, SceneWeather } from "@/components/SceneBackdrop";
 import { SoundOfPlace } from "@/components/SoundMenu";
 import { whyFailed } from "@/lib/ai-errors";
@@ -59,6 +60,9 @@ export function SceneBanner({
           />
           {scene.place !== "indoors" && <SceneWeather weather={scene.weather} />}
           <div className="absolute inset-0 bg-linear-to-b from-transparent from-70% to-background" />
+          <BigPicture src={shown.image} alt={scene.where} className="absolute inset-0 h-full w-full">
+            <span />
+          </BigPicture>
         </>
       ) : (
         <SceneBackdrop
@@ -96,9 +100,9 @@ export function SceneBanner({
           </button>
         )}
       </div>
-      <div className="absolute inset-x-0 bottom-2 flex items-end justify-between gap-4 px-4 sm:px-6">
+      <div className="pointer-events-none absolute inset-x-0 bottom-2 flex items-end justify-between gap-4 px-4 sm:px-6">
         {(scene.where || scene.when) && (
-          <div className="min-w-0 rounded bg-background/90 px-3.5 py-2">
+          <div className="pointer-events-auto min-w-0 rounded bg-background/90 px-3.5 py-2">
             <div className="line-clamp-2 font-serif text-xl leading-tight text-foreground sm:text-2xl">
               {scene.where || "Somewhere"}
             </div>
@@ -108,7 +112,7 @@ export function SceneBanner({
           </div>
         )}
         {children && (
-          <div className="ml-auto shrink-0 rounded-full bg-background/90 p-1.5">{children}</div>
+          <div className="pointer-events-auto ml-auto shrink-0 rounded-full bg-background/90 p-1.5">{children}</div>
         )}
       </div>
     </section>

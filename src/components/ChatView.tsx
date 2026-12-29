@@ -21,6 +21,7 @@ import { storage } from "@/lib/storage";
 import { splitStatus } from "@/lib/status";
 import { splitSuggestions, withSuggestion } from "@/lib/suggestions";
 import { narrator } from "@/lib/narrator";
+import { BigPicture } from "@/components/BigPicture";
 import { PaintedWith } from "@/components/PaintedWith";
 import { ReadAloud } from "@/components/ReadAloud";
 import { SuggestedActions } from "@/components/SuggestedActions";
@@ -558,7 +559,7 @@ const MessageItem = memo(function MessageItem({
     <article className="prose-chronicle">
       <ReactMarkdown>{splitStatus(content).story}</ReactMarkdown>
       {illustration?.image && (
-        <img src={illustration.image} alt="Illustration of this scene" className="mt-4 block w-full max-w-3xl rounded border border-gold/30" />
+        <BigPicture src={illustration.image} alt="Illustration of this scene" className="mt-4 block w-full max-w-3xl rounded border border-gold/30" />
       )}
       {illustration?.image && <PaintedWith names={illustration.faces} />}
       {illustration?.image && !!illustration.milder && (

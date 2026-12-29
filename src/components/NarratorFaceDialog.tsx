@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { PictureCropper } from "@/components/PictureCropper";
-import { NarratorPicture } from "@/components/NarratorFigure";
+import { NarratorView } from "@/components/NarratorFigure";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Face } from "@/components/Face";
@@ -226,7 +226,7 @@ export function NarratorFaceDialog({ campaign, onChange, onClose }: Props) {
         </div>
         <div className="relative mx-auto size-64 overflow-hidden rounded border border-gold/40">
           {face ? (
-            <NarratorPicture face={face} />
+            <NarratorView face={face} name={person?.name} />
           ) : (
             <div className="flex h-full items-center justify-center bg-secondary/40">
               <Face name={person?.name ?? ""} size={128} />

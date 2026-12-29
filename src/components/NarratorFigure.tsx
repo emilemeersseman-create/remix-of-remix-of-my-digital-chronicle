@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
+import { BigPicture } from "@/components/BigPicture";
 import { DrawnNarrator } from "@/components/DrawnNarrator";
 import { NarratorFaceDialog } from "@/components/NarratorFaceDialog";
 import { Face } from "@/components/Face";
@@ -34,6 +35,23 @@ export function NarratorPicture({ face }: { face: NarratorFace }) {
         )}
       </div>
     </div>
+  );
+}
+
+/** The same picture, which opens large when it is clicked. She goes on reading there. */
+export function NarratorView({ face, name }: { face: NarratorFace; name?: string }) {
+  return (
+    <BigPicture
+      alt={name ?? "The narrator"}
+      className="block h-full w-full"
+      large={
+        <div className="size-[min(94vw,94vh)] overflow-hidden rounded">
+          <NarratorPicture face={face} />
+        </div>
+      }
+    >
+      <NarratorPicture face={face} />
+    </BigPicture>
   );
 }
 
@@ -133,7 +151,7 @@ export function NarratorFigure({ campaign, onChange, latest, compact }: Props) {
         }
       >
         {face ? (
-          <NarratorPicture face={face} />
+          <NarratorView face={face} name={person?.name} />
         ) : (
           <div className="flex h-full items-center justify-center bg-secondary/40">
             <Face name={person?.name ?? ""} size={compact ? 52 : 160} />

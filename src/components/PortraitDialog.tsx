@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
+import { BigPicture } from "@/components/BigPicture";
 import { Face } from "@/components/Face";
 import { PictureCropper } from "@/components/PictureCropper";
 import { VoiceSelect } from "@/components/VoiceSelect";
@@ -97,7 +98,7 @@ export function PortraitDialog({ campaign, name, onChange, onClose }: Props) {
         <DialogTitle className="font-serif text-2xl font-medium">{name}</DialogTitle>
         <div className="flex justify-center py-2">
           {portrait ? (
-            <img
+            <BigPicture
               src={portrait.image}
               alt={`Portrait of ${name}`}
               className="aspect-square w-full max-w-72 rounded border border-gold/40 object-cover"
