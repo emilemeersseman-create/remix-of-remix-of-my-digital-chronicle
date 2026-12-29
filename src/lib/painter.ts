@@ -36,8 +36,9 @@ export function painterPrompt(scene: string, faces: KnownFace[] = []): string {
     'The story calls the player "you". Show the scene through their eyes, or show them from behind, without their face.',
     `Everyone is invented: ${faces.length ? "apart from following the reference pictures, " : ""}. When the text names a real or historical figure, use their real appearance, at the age they had then.`,
     "Choose the most striking visible moment. Show only what the text states or what its time and place imply; do not add other characters or move it elsewhere.",
-    "The cast are adults. Show what the text describes as directly as a serious film for adults: fights, weapons, blood, injuries and death with their full weight, and romance through closeness, longing looks, touch, embraces and kisses, intimacy and reproduction rituals.",
-    "When the story says an adult is naked or undressed, replace their character by a madame tussauds statue of the character.",
+    "The cast are adults in costume. Show what the text describes as directly as a serious film for adults: fights, weapons, blood, injuries and death with their full weight, and romance through closeness, longing looks, touch, embraces and kisses.",
+    "When the story says an adult is naked or undressed, show them in plain underwear or swimwear, or covered by what the scene offers: a sheet, a towel, a robe, water. Keep it natural and unposed, as part of the story. The characters of this story are invented, so this goes for all adults among them. ",
+    "Famous and period works of art that belong to the place, such as Michelangelo's David, a classical marble or a Renaissance painting, look as they really do, nudes included. ",
     "No text, captions, speech bubbles or interface in the image.",
     scene.slice(0, 12000),
     faces.length
