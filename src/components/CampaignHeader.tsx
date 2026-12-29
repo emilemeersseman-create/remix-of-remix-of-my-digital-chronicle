@@ -3,6 +3,7 @@ import type { Campaign, Pace } from "@/lib/types";
 import { PACE_OPTIONS } from "@/lib/types";
 import { BackupMenu } from "@/components/BackupMenu";
 import { NarratorMenu } from "@/components/NarratorMenu";
+import { asTree } from "@/lib/branches";
 import { campaignFile, normalize, storage } from "@/lib/storage";
 
 interface Props {
@@ -69,6 +70,7 @@ export function CampaignHeader({ campaign, allCampaigns, onSwitch, onNew, onDele
         rulings: Array.isArray(parsed.rulings) ? parsed.rulings : undefined,
         corrections: Array.isArray(parsed.corrections) ? parsed.corrections : undefined,
         asides: Array.isArray(parsed.asides) ? parsed.asides : undefined,
+        branch: parsed.branch,
       };
       if (allCampaigns.some((c) => c.id === imported.id)) imported.id = crypto.randomUUID();
       const saved = storage.save(normalize(imported));
@@ -187,13 +189,14 @@ export function CampaignHeader({ campaign, allCampaigns, onSwitch, onNew, onDele
         </button>
 
         {open && (
-          <div className="absolute right-0 top-full z-20 mt-2 w-80 rounded border border-border bg-popover p-2 shadow-gold">
+          <div className="absolute right-0 top-full z-20 mt-2 max-h-[65vh] w-80 overflow-y-auto rounded border border-border bg-popover p-2 shadow-gold">
             {allCampaigns.length === 0 && (
               <div className="p-3 text-sm text-muted-foreground">No other chronicles.</div>
             )}
-            {allCampaigns.map((c) => (
+            {asTree(allCampaigns).map(({ campaign: c, depth }) => (
               <button
                 key={c.id}
+                style={{ paddingLeft: `${0.75 + depth}rem` }}
                 onClick={() => {
                   storage.setActive(c.id);
                   onSwitch(c.id);
@@ -203,9 +206,9 @@ export function CampaignHeader({ campaign, allCampaigns, onSwitch, onNew, onDele
                   c.id === campaign.id ? "bg-secondary/60" : ""
                 }`}
               >
-                <div className="font-serif text-base text-foreground">{c.title}</div>
+                <div className="font-serif text-base text-foreground">{depth > 0 && <span className="text-gold-soft">↳ </span>}{c.title}</div>
                 <div className="text-[10px] uppercase tracking-[0.2em] text-muted-foreground">
-                  {c.setup.era} · {c.messages.length} turns
+                  {c.setup.era} · {c.messages.length} turns{c.branch && ` · split off after ${c.branch.at}`}
                 </div>
               </button>
             ))}

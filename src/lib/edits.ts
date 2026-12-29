@@ -1,4 +1,5 @@
-import type { Campaign, Character, WorldState } from "./types";
+import { RECENT } from "./undo";
+import type { Campaign, WorldState } from "./types";
 
 type ListKey = {
   [K in keyof WorldState]: WorldState[K] extends unknown[] ? K : never;
@@ -14,6 +15,10 @@ export type Edit =
 /** Corrections older than this many messages no longer meet a message that contradicts them. */
 const CORRECTION_LIFE = 60;
 
+/** What tells the items of a list apart, for lists whose items have parts that change. */
+const IDENTITY: Partial<Record<ListKey, string>> = { characters: "name", matters: "id", leverage: "id" };
+type Item = Record<string, unknown>;
+
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 function editWorld(world: WorldState, edit: Edit): WorldState {
@@ -23,16 +28,16 @@ function editWorld(world: WorldState, edit: Edit): WorldState {
 
   const items = world[edit.key] as unknown[];
   if (edit.old === undefined) return { ...world, [edit.key]: [...items, edit.next] };
-  const isCard = edit.key === "characters";
+  const identity = IDENTITY[edit.key];
   const i = items.findIndex((item) =>
-    isCard ? (item as Character).name === (edit.old as Character).name : same(item, edit.old),
+    identity ? (item as Item)[identity] === (edit.old as Item)[identity] : same(item, edit.old),
   );
   if (i === -1) return world;
   const list = [...items];
   if (edit.next === undefined) list.splice(i, 1);
-  // An older version of a card keeps its own values where the player changed nothing.
-  else if (isCard)
-    list[i] = { ...(items[i] as Character), ...changed(edit.old as object, edit.next as object) };
+  // An older version of an item keeps its own values where the player changed nothing.
+  else if (identity)
+    list[i] = { ...(items[i] as Item), ...changed(edit.old as object, edit.next as object) };
   else list[i] = edit.next;
   return { ...world, [edit.key]: list };
 }
@@ -46,7 +51,7 @@ function words(value: unknown): string {
   if (typeof value === "string") return `"${value}"`;
   if (Array.isArray(value)) return value.length ? value.map(words).join(", ") : "(nothing)";
   return Object.entries(value as object)
-    .filter(([, v]) => v !== undefined && v !== "")
+    .filter(([k, v]) => k !== "id" && v !== undefined && v !== "")
     .map(([k, v]) => `${k} ${words(v)}`)
     .join(", ");
 }
@@ -59,12 +64,12 @@ export function describeEdit(edit: Edit): string {
   if (edit.next === undefined) return `Not true, removed from ${edit.label}: ${words(edit.old)}.`;
   if (edit.old === undefined) return `Added to ${edit.label}: ${words(edit.next)}.`;
   if (edit.key === "characters")
-    return `About ${(edit.old as Character).name}, this is now true: ${words(changed(edit.old as object, edit.next as object))}.`;
+    return `About ${(edit.old as Item).name}, this is now true: ${words(changed(edit.old as object, edit.next as object))}.`;
   return `${edit.label}: ${words(edit.next)}, not ${words(edit.old)}.`;
 }
 
 /**
- * Change what the AI remembers. The kept earlier records change too, so a
+ * Change what the AI remembers. The newest earlier records change too, so a
  * correction survives an undo.
  */
 export function applyEdit(c: Campaign, edit: Edit): Campaign {
@@ -76,7 +81,8 @@ export function applyEdit(c: Campaign, edit: Edit): Campaign {
   });
   return {
     ...fix(c),
-    checkpoints: c.checkpoints?.map(fix),
+    // Older records stay as they were: what the player adds now may not have happened yet there.
+    checkpoints: c.checkpoints?.map((k, i, all) => (i < all.length - RECENT ? k : fix(k))),
     corrections: [
       ...(c.corrections ?? []).filter((k) => k.at > at - CORRECTION_LIFE),
       { text: describeEdit(edit), at },
@@ -102,5 +108,7 @@ export function forget(world: WorldState, raw: unknown): WorldState {
     characters: world.characters.filter((c) => !gone.has(c.name)),
     relationships: world.relationships.filter((r) => !gone.has(r.label)),
     keyFacts: world.keyFacts.filter((f) => !gone.has(f.trim())),
+    matters: world.matters.filter((m) => !gone.has(m.id)),
+    leverage: world.leverage.filter((l) => !gone.has(l.id)),
   };
 }

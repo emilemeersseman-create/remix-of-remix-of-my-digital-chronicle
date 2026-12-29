@@ -7,6 +7,7 @@ import { LedgerPanel } from "@/components/LedgerPanel";
 import { AskPanel } from "@/components/AskPanel";
 import { SaveNotice } from "@/components/SaveNotice";
 import { storage } from "@/lib/storage";
+import { actionUsing } from "@/lib/dealings";
 import type { Campaign } from "@/lib/types";
 
 export const Route = createFileRoute("/")({
@@ -19,6 +20,8 @@ function Index() {
   const [creatingNew, setCreatingNew] = useState(false);
   const [hydrated, setHydrated] = useState(false);
   const [panel, setPanel] = useState<Panel>(null);
+  /** Words the panel puts in the player's text box. */
+  const [offered, setOffered] = useState<string | null>(null);
   /** Campaigns the Chronicler is writing for right now. */
   const [busy, setBusy] = useState<Record<string, boolean>>({});
 
@@ -111,6 +114,13 @@ function Index() {
           key={campaign.id}
           campaign={campaign}
           onUpdate={show}
+          onBranch={(c) => {
+            storage.setActive(c.id);
+            setCampaign(c);
+            refresh();
+          }}
+          offered={offered}
+          onOfferTaken={() => setOffered(null)}
           busy={!!busy[campaign.id]}
           onBusy={(b) => setBusy((all) => ({ ...all, [campaign.id]: b }))}
         />
@@ -120,7 +130,13 @@ function Index() {
             className="absolute inset-y-0 right-0 z-10 w-full max-w-sm bg-background lg:static lg:w-80 lg:shrink-0"
           >
             {panel === "ledger" ? (
-              <LedgerPanel campaign={campaign} locked={!!busy[campaign.id]} onChange={change(campaign.id)} />
+              <LedgerPanel campaign={campaign} locked={!!busy[campaign.id]} onChange={change(campaign.id)}
+                onUse={(l) => {
+                  setOffered(actionUsing(l));
+                  // On a small screen the panel lies over the text box.
+                  if (!window.matchMedia("(min-width: 1024px)").matches) setPanel(null);
+                }}
+              />
             ) : (
               <AskPanel campaign={campaign} onChange={change(campaign.id)} />
             )}

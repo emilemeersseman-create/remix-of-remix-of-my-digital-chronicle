@@ -52,6 +52,9 @@ function findCard(cards: Character[], name: string): number {
   return byAlias.length === 1 ? byAlias[0] : -1;
 }
 
+/** The card of a person, also found by an earlier name or a nickname. */
+export const namedCard = (cards: Character[], name: string): Character | undefined => cards[findCard(cards, name)];
+
 /**
  * Apply changes to the cards. Cards, past moments and knowledge are only ever
  * added to; a blank never replaces something known. The latest changed cards go last.
@@ -155,7 +158,7 @@ function moments(history: string[]): string {
   return [...history.slice(0, FIRST_MOMENTS), "(…)", ...history.slice(-LAST_MOMENTS)].join(" | ");
 }
 
-export function fullCard(c: Character): string {
+export function fullCard(c: Character, withKnows = true): string {
   const lines: [string, string | undefined][] = [
     ["Also called", c.aliases.join(", ")],
     ["Who", c.who],
@@ -166,7 +169,7 @@ export function fullCard(c: Character): string {
     ["Wants", c.wants],
     ["Standing with the player", c.standing],
     ["History with the player", moments(c.history)],
-    ["Knows", c.knows.join(" | ")],
+    ["Knows", withKnows ? c.knows.join(" | ") : ""],
     ["Last seen", c.lastSeen],
   ];
   return [`### ${c.name}`, ...lines.filter(([, v]) => v).map(([k, v]) => `- ${k}: ${v}`)].join("\n");
@@ -177,12 +180,12 @@ function shortCard(c: Character): string {
 }
 
 /** The characters as the AI reads them: full cards for those named, a line for the rest. */
-export function describeCharacters(cards: Character[], named: number[], maxFull = MAX_FULL_CARDS): string {
+export function describeCharacters(cards: Character[], named: number[], maxFull = MAX_FULL_CARDS, inScene?: string[]): string {
   if (cards.length === 0) return "(no one recorded yet)";
   const full = named.slice(0, maxFull);
   const rest = cards.filter((_, i) => !full.includes(i)).reverse();
   return [
-    ...full.map((i) => fullCard(cards[i])),
+    ...full.map((i) => fullCard(cards[i], !inScene || inScene.includes(cards[i].name))),
     rest.length ? `### Others the player has met\n${rest.slice(0, MAX_LINES).map(shortCard).join("\n")}` : "",
     rest.length > MAX_LINES ? `Also met long ago: ${rest.slice(MAX_LINES).map((c) => c.name).join(", ")}` : "",
   ]
@@ -190,8 +193,11 @@ export function describeCharacters(cards: Character[], named: number[], maxFull 
     .join("\n\n");
 }
 
-/** Characters for the storyteller, chosen by who is named in the current scene. */
-export function sceneCharacters(cards: Character[], recent: { content: string }[], action: string): string {
+/**
+ * Characters for the storyteller, chosen by who is named in the current scene.
+ * What someone knows is left out when they are known not to be `inScene`.
+ */
+export function sceneCharacters(cards: Character[], recent: { content: string }[], action: string, inScene?: string[]): string {
   const scene = recent.slice(-SCENE_MESSAGES).map((m) => m.content).join("\n");
-  return describeCharacters(cards, namedIn(cards, scene, action));
+  return describeCharacters(cards, namedIn(cards, scene, action), MAX_FULL_CARDS, inScene);
 }

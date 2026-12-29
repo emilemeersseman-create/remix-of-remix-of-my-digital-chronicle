@@ -1,12 +1,33 @@
-import type { Campaign } from "./types";
+import type { Campaign, WorldState } from "./types";
 import { emptyWorld } from "./types";
+import { RECENT } from "./undo";
 import { readCharacters } from "./characters";
+import { readLeverage, readMatters } from "./dealings";
 import { createSaves } from "./saves";
 
 const KEY = "chronicle.campaigns.v1";
 const BACKUP = "chronicle.campaigns.backup.v1";
 const ARCHIVE = "chronicle.campaigns.archive.v1";
 const DELETED = "chronicle.campaigns.deleted.v1";
+
+/** A saved record made safe to use, also one from before some of its lists existed. */
+function readWorld(saved?: WorldState): WorldState {
+  const world = { ...emptyWorld(), ...(saved ?? {}) };
+  return {
+    ...world,
+    incomeStreams: Array.isArray(world.incomeStreams) ? world.incomeStreams : [],
+    expenses: Array.isArray(world.expenses) ? world.expenses : [],
+    assets: Array.isArray(world.assets) ? world.assets : [],
+    liabilities: Array.isArray(world.liabilities) ? world.liabilities : [],
+    characters: readCharacters(world.characters),
+    matters: readMatters(world.matters),
+    leverage: readLeverage(world.leverage),
+    relationships: Array.isArray(world.relationships) ? world.relationships : [],
+    keyFacts: Array.isArray(world.keyFacts) ? world.keyFacts : [],
+    chronicle: Array.isArray(world.chronicle) ? world.chronicle : [],
+    generations: Array.isArray(world.generations) ? world.generations : [],
+  };
+}
 
 export function normalize(c: Campaign): Campaign {
   const setup = {
@@ -16,7 +37,6 @@ export function normalize(c: Campaign): Campaign {
     tone: c.setup?.tone ?? "Grand and historically rich.",
     pace: c.setup?.pace ?? "grounded",
   };
-  const world = { ...emptyWorld(), ...(c.world ?? {}) };
   return {
     ...c,
     id: c.id || crypto.randomUUID(),
@@ -27,18 +47,8 @@ export function normalize(c: Campaign): Campaign {
     messages: Array.isArray(c.messages) ? c.messages : [],
     summary: c.summary ?? "",
     summarizedThrough: typeof c.summarizedThrough === "number" ? c.summarizedThrough : -1,
-    world: {
-      ...world,
-      incomeStreams: Array.isArray(world.incomeStreams) ? world.incomeStreams : [],
-      expenses: Array.isArray(world.expenses) ? world.expenses : [],
-      assets: Array.isArray(world.assets) ? world.assets : [],
-      liabilities: Array.isArray(world.liabilities) ? world.liabilities : [],
-      characters: readCharacters(world.characters),
-      relationships: Array.isArray(world.relationships) ? world.relationships : [],
-      keyFacts: Array.isArray(world.keyFacts) ? world.keyFacts : [],
-      chronicle: Array.isArray(world.chronicle) ? world.chronicle : [],
-      generations: Array.isArray(world.generations) ? world.generations : [],
-    },
+    world: readWorld(c.world),
+    checkpoints: c.checkpoints?.map((k) => ({ ...k, world: readWorld(k.world) })),
   };
 }
 
@@ -89,7 +99,12 @@ function readOld(): Campaign[] {
 const saves = createSaves(
   {
     read: readOld,
-    write: (list) => localStorage.setItem(KEY, JSON.stringify(list)),
+    // This small storage has no room for the older records.
+    write: (list) =>
+      localStorage.setItem(
+        KEY,
+        JSON.stringify(list.map((c) => ({ ...c, checkpoints: c.checkpoints?.slice(-RECENT) }))),
+      ),
     spareKeys: [BACKUP, ARCHIVE],
   },
   normalize,

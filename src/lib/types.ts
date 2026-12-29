@@ -37,6 +37,8 @@ export interface ChatMessage {
   content: string;
   ts: number;
   pictures?: Picture[];
+  /** On a reply: who witnessed the scene. Missing when unknown, as in replies from before this was kept. */
+  present?: string[];
 }
 
 export interface LedgerEntry {
@@ -70,6 +72,28 @@ export interface Character {
   died?: string;
 }
 
+/** A loan, promise or scheme that is still running, which the story returns to when it falls due. */
+export interface Matter {
+  id: string; // m1, m2, … so the AI can change one without repeating it
+  what: string;
+  who: string;
+  due: string; // in-world date, empty when none was set
+  /** How it ended. Ended matters stay in the app and are no longer sent to the AI. */
+  outcome?: string;
+}
+
+/** A secret about someone, a private matter of the player's own, or a favour someone owes the player. */
+export interface Leverage {
+  id: string; // s1, s2, …
+  kind: "secret" | "own" | "favour";
+  person: string; // empty for the player's own
+  what: string;
+  /** Everyone besides the player who knows the secret, by the name on their card. */
+  knownBy: string[];
+  /** What came of it, once used up. */
+  outcome?: string;
+}
+
 export interface WorldState {
   netWorth: string;
   currency: string;
@@ -81,6 +105,8 @@ export interface WorldState {
   liabilities: LedgerEntry[];
   /** One card per character, latest changed last. */
   characters: Character[];
+  matters: Matter[];
+  leverage: Leverage[];
   relationships: LedgerEntry[]; // families, factions and other groups, and their standing
   keyFacts: string[]; // durable lore the AI must remember
   /** Permanent dated chronicle of major events. Append-only. The AI's long-term memory. */
@@ -145,7 +171,9 @@ export interface Campaign {
   rulings?: Ruling[];
   corrections?: Correction[];
   asides?: Aside[];
-  /** Oldest first. */
+  /** For a "what if" path: the campaign it was copied from, and how many messages they share. */
+  branch?: { from: string; at: number };
+  /** Oldest first. The older ones are spaced out. */
   checkpoints?: Checkpoint[];
 }
 
@@ -157,6 +185,8 @@ export const emptyWorld = (): WorldState => ({
   assets: [],
   liabilities: [],
   characters: [],
+  matters: [],
+  leverage: [],
   relationships: [],
   keyFacts: [],
   chronicle: [],

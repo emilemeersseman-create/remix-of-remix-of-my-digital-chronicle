@@ -1,8 +1,19 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { describeCharacters, mergePeople, namedIn, readUpdates, sceneCharacters } from "./characters";
+import {
+  dealingsForRecord,
+  dealingsForStory,
+  dealingsList,
+  dealingsRules,
+  dealingsTool,
+  mergeLeverage,
+  mergeMatters,
+} from "./dealings";
+import { logUsage, withLowEffort, withTurnNotes } from "./gateway";
 import { forget } from "./edits";
 import { playerWord, splitAnswer, withOocReminder } from "./ooc";
+import { PRESENT_FORMAT, WITNESS_RULES, sceneFor } from "./witnesses";
 import { paint } from "./painter";
 import { PACE_GUIDANCE } from "./types";
 
@@ -35,6 +46,23 @@ const characterSchema = z.object({
   died: z.string().optional(),
 });
 
+const matterSchema = z.object({
+  id: z.string(),
+  what: z.string(),
+  who: z.string(),
+  due: z.string(),
+  outcome: z.string().optional(),
+});
+
+const leverageSchema = z.object({
+  id: z.string(),
+  kind: z.enum(["secret", "own", "favour"]),
+  person: z.string(),
+  what: z.string(),
+  knownBy: z.array(z.string()),
+  outcome: z.string().optional(),
+});
+
 const worldSchema = z.object({
   netWorth: z.string(),
   currency: z.string(),
@@ -43,6 +71,8 @@ const worldSchema = z.object({
   assets: z.array(ledgerEntrySchema),
   liabilities: z.array(ledgerEntrySchema),
   characters: z.array(characterSchema).default([]),
+  matters: z.array(matterSchema).default([]),
+  leverage: z.array(leverageSchema).default([]),
   relationships: z.array(ledgerEntrySchema),
   keyFacts: z.array(z.string()),
   chronicle: z.array(z.string()),
@@ -78,6 +108,8 @@ const turnInputSchema = z.object({
   world: worldSchema,
   recentMessages: z.array(messageSchema),
   userMessage: z.string(),
+  /** Who witnessed the latest scene. Missing when unknown. */
+  present: z.array(z.string()).optional(),
   /** Pictures attached to this action, as data URLs. */
   images: z.array(imageSchema).max(6).default([]),
   /** What earlier pictures showed. */
@@ -105,9 +137,6 @@ function systemPrompt(
   summary: string,
   world: z.infer<typeof worldSchema>,
   pictureNotes: string[],
-  recent: { content: string }[],
-  action: string,
-  word: string,
 ) {
   const gens = world.generations.length
     ? world.generations
@@ -143,39 +172,14 @@ YOUR ROLE:
 - Keep narration tight: 2–5 short paragraphs per turn. Quality over length.
 - If the active character dies, retires, or hands over their estate, smoothly transition to an heir or successor (note this in the chronicle and generations log). Continue the campaign through the new character.
 
-PERSISTENT WORLD STATE (canonical — treat as truth, do not contradict; it can lag a turn or two behind, so where the latest messages show newer dates, amounts or events, the messages win. Never apply a transaction twice):
-- In-world date: ${world.currentDate || "(not yet set — establish on first turn)"}
-- Location: ${world.location || "(establish on first turn)"}
-- Currency: ${world.currency || "(set on first turn)"}
-- Current net worth: ${world.netWorth || "Unknown"}
-- Income streams: ${fmtLedger(world.incomeStreams)}
-- Recurring expenses: ${fmtLedger(world.expenses)}
-- Assets: ${fmtLedger(world.assets)}
-- Liabilities: ${fmtLedger(world.liabilities)}
-- Families, factions and groups: ${fmtLedger(world.relationships)}
-
-LINEAGE OF PLAYER CHARACTERS:
-${gens}
-
-PERMANENT CHRONICLE (long-term memory — never forget any of these events):
-${chron}
-
-KEY FACTS (must remember forever — oaths, secrets, enemies, plans):
-${world.keyFacts.length ? world.keyFacts.map((f) => `  • ${f}`).join("\n") : "  (none yet)"}
-
 CHARACTERS:
 Each card is what is true about that person. Keep their look, way of speaking, wants and shared history consistent with it. People act only on what they could know: a secret on one card is unknown to others, and the player may not know it either, so never state it outright.
-${sceneCharacters(world.characters, recent, action)}
+The cards of the people in the current scene come with the newest message.
+
+${WITNESS_RULES}
 
 PICTURES FROM THE PLAYER:
 The player may attach pictures to show what they mean, such as a building they want to live in. Look at them closely and treat what they show as how that thing looks in this world. Their words say what the picture is for. Work its visible details into the scene, and never contradict them later. Fit it to the era where needed.
-Shown earlier:
-${pictureNotes.map((n) => `- ${n}`).join("\n") || "(none)"}
-
-CAMPAIGN-SO-FAR SUMMARY:
-${summary || "(this is the very beginning of the campaign)"}
-
-${word}
 
 FORMAT YOUR REPLY USING MARKDOWN:
 1. Narrative prose (2–5 paragraphs). Use **bold** for proper names, *italics* for inner thoughts or foreign phrases.
@@ -193,7 +197,51 @@ FORMAT YOUR REPLY USING MARKDOWN:
 - <second suggestion>
 - <third suggestion>
 
-The app turns these three lines into buttons that fill the player's text box, so write each one as the player's own message: first person, ready to send, at most 25 words, plain text without bold. Make them clearly different from each other, fitting this exact moment and what the player character knows. Mix things to do with things to say, and put spoken words in quotation marks.`;
+The app turns these three lines into buttons that fill the player's text box, so write each one as the player's own message: first person, ready to send, at most 25 words, plain text without bold. Make them clearly different from each other, fitting this exact moment and what the player character knows. Mix things to do with things to say, and put spoken words in quotation marks.
+
+${PRESENT_FORMAT}
+
+THE NEWEST MESSAGE starts with notes from the app: cards of the people in the scene, open matters, secrets and favours, and the player's word, which outranks everything here. They are for you alone. The player's own message follows them.
+
+PERSISTENT WORLD STATE (canonical — treat as truth, do not contradict; it can lag a few turns behind, so where the latest messages show newer dates, amounts or events, the messages win. Never apply a transaction twice):
+- In-world date: ${world.currentDate || "(not yet set — establish on first turn)"}
+- Location: ${world.location || "(establish on first turn)"}
+- Currency: ${world.currency || "(set on first turn)"}
+- Current net worth: ${world.netWorth || "Unknown"}
+- Income streams: ${fmtLedger(world.incomeStreams)}
+- Recurring expenses: ${fmtLedger(world.expenses)}
+- Assets: ${fmtLedger(world.assets)}
+- Liabilities: ${fmtLedger(world.liabilities)}
+- Families, factions and groups: ${fmtLedger(world.relationships)}
+
+LINEAGE OF PLAYER CHARACTERS:
+${gens}
+
+PERMANENT CHRONICLE (long-term memory — never forget any of these events):
+${chron}
+
+KEY FACTS (must remember forever):
+${world.keyFacts.length ? world.keyFacts.map((f) => `  • ${f}`).join("\n") : "  (none yet)"}
+
+PICTURES SHOWN EARLIER:
+${pictureNotes.map((n) => `- ${n}`).join("\n") || "(none)"}
+
+CAMPAIGN-SO-FAR SUMMARY:
+${summary || "(this is the very beginning of the campaign)"}`;
+}
+
+/** What changes from turn to turn. It goes with the newest message, so the prompt above can be cached. */
+function turnNotes(data: z.infer<typeof turnInputSchema>): string {
+  const { world } = data;
+  const scene = sceneFor(world.characters, data.present, data.userMessage);
+  return [
+    `CHARACTERS:\n${sceneCharacters(world.characters, data.recentMessages, data.userMessage, scene && [...scene.present, ...scene.named])}`,
+    dealingsForStory(world.matters, world.leverage, scene),
+    playerWord(data.rulings, data.corrections),
+    "END YOUR REPLY as the format says, also where earlier replies here lack a part: a horizontal rule, the **Ledger** block with its sums, a horizontal rule, the three suggestions, and the Present line.",
+  ]
+    .filter(Boolean)
+    .join("\n\n");
 }
 
 export const playTurn = createServerFn({ method: "POST" })
@@ -202,25 +250,28 @@ export const playTurn = createServerFn({ method: "POST" })
     const key = process.env.LOVABLE_API_KEY;
     if (!key) throw new Error("LOVABLE_API_KEY not configured");
 
+    const action = withTurnNotes(turnNotes(data), withOocReminder(data.userMessage));
     const messages = [
-      { role: "system", content: systemPrompt(data.setup, data.summary, data.world, data.pictureNotes, data.recentMessages, data.userMessage, playerWord(data.rulings, data.corrections)) },
+      { role: "system", content: systemPrompt(data.setup, data.summary, data.world, data.pictureNotes) },
       ...data.recentMessages,
       {
         role: "user",
         content: data.images.length
           ? [
-              { type: "text", text: withOocReminder(data.userMessage) },
+              { type: "text", text: action },
               ...data.images.map((url) => ({ type: "image_url", image_url: { url } })),
             ]
-          : withOocReminder(data.userMessage),
+          : action,
       },
     ];
 
-    const res = await fetch(GATEWAY_URL, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ model: MODEL, messages, stream: false }),
-    });
+    const res = await withLowEffort((extra) =>
+      fetch(GATEWAY_URL, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ model: MODEL, messages, stream: false, ...extra }),
+      }),
+    );
 
     if (res.status === 429) throw new Error("RATE_LIMIT");
     if (res.status === 402) throw new Error("PAYMENT_REQUIRED");
@@ -228,6 +279,7 @@ export const playTurn = createServerFn({ method: "POST" })
     if (!res.ok) throw new Error(`AI gateway error: ${res.status}`);
 
     const json = await res.json();
+    logUsage("story", json);
     const narration: string = json.choices?.[0]?.message?.content ?? "";
     return { narration };
   });
@@ -297,11 +349,11 @@ const worldUpdateTool = {
   function: {
     name: "update_world_state",
     description:
-      "Update the canonical world state based on what has just happened. Give the complete current money, asset and debt lists. For characters, relationships, newKeyFacts, newChronicleEntries and generations, give ONLY what is new or changed; everything else is kept automatically.",
+      "Update the canonical world state based on what has just happened. Give the complete current money, asset and debt lists. For characters, matters, leverage, relationships, newKeyFacts, newChronicleEntries and generations, give ONLY what is new or changed; everything else is kept automatically.",
     parameters: {
       type: "object",
       properties: {
-        currentDate: { type: "string" },
+        currentDate: { type: "string", description: "In-world date, as exact as the story allows and with the day where known, because due dates are compared with it" },
         location: { type: "string" },
         netWorth: { type: "string" },
         currency: { type: "string" },
@@ -310,11 +362,12 @@ const worldUpdateTool = {
         assets: ledgerArr,
         liabilities: ledgerArr,
         characters: characterUpdates,
+        ...dealingsTool,
         relationships: { ...ledgerArr, description: "ONLY families, factions and other groups that are new or whose standing with the player changed. People go in characters." },
         newKeyFacts: {
           type: "array",
           items: { type: "string" },
-          description: "ONLY facts that are new in this transcript and must be remembered forever: oaths, secrets, enemies, plans. Past facts are kept automatically. If one is no longer true, add a line saying so.",
+          description: "ONLY facts that are new in this transcript and must be remembered forever: lasting truths, sworn enemies, lifelong oaths. Matters and leverage have their own lists. Past facts are kept automatically. If one is no longer true, add a line saying so.",
         },
         newChronicleEntries: {
           type: "array",
@@ -340,7 +393,7 @@ const worldUpdateTool = {
           type: "array",
           items: { type: "string" },
           description:
-            "Only when a ruling of the player removes something from the story: the exact card names, exact relationship labels and exact key facts to delete. Usually empty.",
+            "Only when a ruling of the player removes something from the story: the exact card names, exact relationship labels, exact key facts, and matter or leverage ids to delete. Usually empty.",
         },
         newSummary: {
           type: "string",
@@ -350,7 +403,7 @@ const worldUpdateTool = {
       required: [
         "currentDate", "location", "netWorth", "currency",
         "incomeStreams", "expenses", "assets", "liabilities",
-        "characters", "relationships", "newKeyFacts", "newChronicleEntries", "generations", "newSummary",
+        "characters", "matters", "leverage", "relationships", "newKeyFacts", "newChronicleEntries", "generations", "newSummary",
       ],
       additionalProperties: false,
     },
@@ -397,6 +450,7 @@ export const describePicture = createServerFn({ method: "POST" })
     if (!res.ok) throw new Error(`AI gateway error: ${res.status}`);
 
     const json = await res.json();
+    logUsage("picture", json);
     const description = String(json.choices?.[0]?.message?.content ?? "").trim();
     if (!description) throw new Error("No description returned");
     return { description };
@@ -454,6 +508,7 @@ ${transcript}`,
     if (!res.ok) throw new Error(`AI gateway error: ${res.status}`);
 
     const json = await res.json();
+    logUsage("older cards", json);
     let raw: unknown;
     try {
       raw = JSON.parse(json.choices?.[0]?.message?.tool_calls?.[0]?.function?.arguments).characters;
@@ -487,20 +542,23 @@ You will be given:
 Call update_world_state EXACTLY ONCE.
 
 ABSOLUTE RULES:
-- Characters, relationships, key facts, chronicle entries and generations are stored by the app. Return ONLY what is new or changed; never repeat what is already recorded.
-- Make or update a card for every named character who matters or could return. Record what makes them recognisable, and every promise, debt, secret and turning point between them and the player.
+- Characters, matters, leverage, relationships, key facts, chronicle entries and generations are stored by the app. Return ONLY what is new or changed; never repeat what is already recorded.
+- Make or update a card for every named character who matters or could return. Record what makes them recognisable, and every promise, debt and turning point between them and the player.
 - Add a generation whenever a character the player inhabits dies or the lineage continues to an heir. Set diedYear when applicable.
 - Financial values: update precisely based on transactions narrated. Compute new net worth as (previous net worth + total income this period − total expenses/losses). Show your work mentally; record the result.
 - The new summary must preserve every meaningful event, name, deal, oath, debt, and unresolved thread from BOTH the previous summary and the new transcript.
 - "(OOC: ...)" in a player message is an instruction from outside the story, never an event. Do not record it as something that happened; make the record match it.
 - The player's rulings and corrections outrank the transcript, the current state and the previous summary. Where they differ, record the player's version, and leave out of the new summary what a ruling removed from the story.
+${dealingsRules(data.world.matters, data.world.leverage, data.previousSummary)}
 - Never invent facts not present in the inputs.`;
 
     const user = `CURRENT WORLD STATE:
-${JSON.stringify({ ...data.world, characters: undefined }, null, 2)}
+${JSON.stringify({ ...data.world, characters: undefined, matters: undefined, leverage: undefined })}
 
 CHARACTER CARDS (full for people named in the new transcript):
 ${describeCharacters(data.world.characters, namedIn(data.world.characters, transcript), Infinity)}
+
+${dealingsForRecord(data.world.matters, data.world.leverage)}
 
 PREVIOUS SUMMARY:
 ${data.previousSummary || "(none yet)"}
@@ -533,6 +591,7 @@ ${transcript}`;
     if (!res.ok) throw new Error(`AI gateway error: ${res.status}`);
 
     const json = await res.json();
+    logUsage("bookkeeper", json);
     const call = json.choices?.[0]?.message?.tool_calls?.[0];
     if (!call?.function?.arguments) throw new Error("No tool call returned");
     const args = JSON.parse(call.function.arguments);
@@ -556,6 +615,8 @@ ${transcript}`;
       assets: world.assets ?? data.world.assets,
       liabilities: world.liabilities ?? data.world.liabilities,
       ...people,
+      matters: mergeMatters(data.world.matters, world.matters),
+      leverage: mergeLeverage(data.world.leverage, world.leverage, people.characters),
       keyFacts: appendNew(data.world.keyFacts, world.newKeyFacts),
       chronicle: appendNew(data.world.chronicle, world.newChronicleEntries),
       generations,
@@ -608,6 +669,9 @@ ${data.rulings.map((r) => `- ${r}`).join("\n") || "(none)"}
 KEY FACTS:
 ${world.keyFacts.map((f) => `- ${f}`).join("\n") || "(none)"}
 
+OPEN MATTERS, AND SECRETS AND FAVOURS THE PLAYER HOLDS:
+${dealingsList(world.matters, world.leverage)}
+
 CHARACTERS:
 ${sceneCharacters(world.characters, data.recentMessages, data.question)}
 
@@ -638,6 +702,7 @@ ${scene || "(none)"}`;
     if (!res.ok) throw new Error(`AI gateway error: ${res.status}`);
 
     const json = await res.json();
+    logUsage("ask", json);
     const reply = splitAnswer(String(json.choices?.[0]?.message?.content ?? ""));
     if (!reply.answer) throw new Error("No answer came back. Please ask again.");
     return reply;

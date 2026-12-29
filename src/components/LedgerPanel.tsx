@@ -1,12 +1,15 @@
 import { AddItem, Editable, Heading, type Box } from "@/components/MemoryEditor";
+import { DealingsLists } from "@/components/DealingsLists";
 import { applyEdit, type Edit } from "@/lib/edits";
-import type { Campaign, Character, GenerationEntry, LedgerEntry } from "@/lib/types";
+import type { Campaign, Character, GenerationEntry, LedgerEntry, Leverage } from "@/lib/types";
 
 interface Props {
   campaign: Campaign;
   /** True while the Chronicler writes: a change now could be overwritten by its record. */
   locked: boolean;
   onChange: (change: (c: Campaign) => Campaign) => void;
+  /** Start an action that uses a secret or favour. */
+  onUse: (l: Leverage) => void;
 }
 
 const ENTRY: Box[] = [
@@ -53,7 +56,7 @@ type EntryList = "assets" | "incomeStreams" | "expenses" | "liabilities" | "rela
 type LineList = "keyFacts" | "chronicle";
 
 /** Everything the AI remembers about the campaign, all of it open to correction. */
-export function LedgerPanel({ campaign, locked, onChange }: Props) {
+export function LedgerPanel({ campaign, locked, onChange, onUse }: Props) {
   const { world } = campaign;
   const edit = (e: Edit) => onChange((c) => applyEdit(c, e));
 
@@ -257,6 +260,8 @@ export function LedgerPanel({ campaign, locked, onChange }: Props) {
 
       {entries("assets", "Assets", "No assets recorded.")}
       {entries("liabilities", "Liabilities", "No debts.")}
+
+      <DealingsLists world={world} locked={locked} edit={edit} onUse={onUse} />
 
       <div>
         <Heading>Characters</Heading>
