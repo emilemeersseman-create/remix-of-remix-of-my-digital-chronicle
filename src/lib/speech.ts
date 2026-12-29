@@ -1,6 +1,8 @@
 export interface VoiceLike {
   name: string;
   lang: string;
+  /** One of the player's own voices, see own-voices.ts. */
+  own?: true;
 }
 
 /** Languages the narrator can read. */
@@ -58,6 +60,8 @@ const DEVICE_VOICE: Record<Gender, Record<Language, RegExp>> = {
 function rank(voice: VoiceLike, language: Language, gender: Gender): number {
   // Edge has shipped versions that list voices with missing names or languages.
   if (!voice.name || !voice.lang) return -1;
+  // Own voices are women's, and are only used when the player chose them.
+  if (voice.own) return gender === "woman" && voice.lang.startsWith(language) ? 1000 : -1;
   if (!voice.lang.toLowerCase().startsWith(language) && !isMultilingual(voice)) return -1;
   const natural = naturalName(voice);
   if (natural) return NATURAL_ORDER[gender][language].indexOf(natural);

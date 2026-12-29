@@ -1,6 +1,14 @@
 import { useSyncExternalStore } from "react";
 import { castVoices, chosenVoice, type Role } from "@/lib/cast";
 import { mouthOpening, type Word } from "@/lib/mouth";
+import {
+  isOwn,
+  loadOwnVoices,
+  ownLoudness,
+  speakOwn,
+  type OwnVoice,
+  type Spoken,
+} from "@/lib/own-voices";
 import { readPieces, signQuotes } from "@/lib/speakers";
 import {
   languageOf,
@@ -14,7 +22,8 @@ import {
 } from "@/lib/speech";
 import type { Speaker } from "@/lib/types";
 
-// One shared narrator for the whole app, using the browser's own voices.
+// One shared narrator for the whole app, using the browser's voices and, if the
+// player switched them on, the player's own (own-voices.ts).
 // It never calls an AI service, so reading aloud costs no credits.
 
 const SETTINGS_KEY = "chronicle.narrator.v1";
@@ -27,6 +36,8 @@ export interface NarratorSettings {
   rate: number;
   /** Characters say their own lines, each in their own voice. */
   cast: boolean;
+  /** Look for the player's own voices on this computer. */
+  ownVoices: boolean;
 }
 
 interface NarratorState extends NarratorSettings {
@@ -35,10 +46,26 @@ interface NarratorState extends NarratorSettings {
   speaker: string | null;
   error: { id: string; text: string } | null;
   voices: SpeechSynthesisVoice[];
+  /** Whether the player's own voices were found. */
+  ownStatus: "off" | "searching" | "ready" | "missing";
 }
 
-const DEFAULTS: NarratorSettings = { auto: true, voice: null, voiceNl: null, rate: 0.95, cast: true };
-const SERVER_STATE: NarratorState = { ...DEFAULTS, speakingId: null, speaker: null, error: null, voices: [] };
+const DEFAULTS: NarratorSettings = {
+  auto: true,
+  voice: null,
+  voiceNl: null,
+  rate: 0.95,
+  cast: true,
+  ownVoices: false,
+};
+const SERVER_STATE: NarratorState = {
+  ...DEFAULTS,
+  speakingId: null,
+  speaker: null,
+  error: null,
+  voices: [],
+  ownStatus: "off",
+};
 
 const supported = () => typeof window !== "undefined" && "speechSynthesis" in window;
 
@@ -51,6 +78,7 @@ function loadSettings(): NarratorSettings {
       voiceNl: typeof saved.voiceNl === "string" ? saved.voiceNl : DEFAULTS.voiceNl,
       rate: typeof saved.rate === "number" ? saved.rate : DEFAULTS.rate,
       cast: typeof saved.cast === "boolean" ? saved.cast : DEFAULTS.cast,
+      ownVoices: saved.ownVoices === true,
     };
   } catch {
     return DEFAULTS;
@@ -75,8 +103,20 @@ const listeners = new Set<() => void>();
 // What is heard right now, for the moving mouth. Read many times a second, so not part of the state.
 let soundSince: number | null = null;
 let word: Word | null = null;
+/** The player's own voices, when their program is running. */
+let ownVoices: OwnVoice[] = [];
+/** What an own voice is saying, and the next part, asked for in advance. */
+let spoken: { part: Part; speech: Spoken }[] = [];
+let ownSpeaking = false;
+
+function hushOwn() {
+  ownSpeaking = false;
+  for (const { speech } of spoken) speech.stop();
+  spoken = [];
+}
 
 function silence() {
+  ownSpeaking = false;
   soundSince = null;
   word = null;
 }
@@ -90,9 +130,23 @@ function start() {
   if (started || typeof window === "undefined") return;
   started = true;
   set(loadSettings());
+  if (state.ownVoices) void findOwn();
   if (!supported()) return;
-  const refresh = () => set({ voices: window.speechSynthesis.getVoices() });
   window.speechSynthesis.addEventListener?.("voiceschanged", refresh);
+  refresh();
+}
+
+function refresh() {
+  set({ voices: [...(supported() ? window.speechSynthesis.getVoices() : []), ...ownVoices] });
+}
+
+/** Look for the player's own voices. The first time, the browser asks the player's permission. */
+async function findOwn(patience = 60_000) {
+  if (state.ownStatus !== "ready") set({ ownStatus: "searching" });
+  const found = await loadOwnVoices(AbortSignal.timeout(patience)).catch(() => []);
+  if (!state.ownVoices) return;
+  ownVoices = found;
+  set({ ownStatus: found.length > 0 ? "ready" : "missing" });
   refresh();
 }
 
@@ -112,7 +166,7 @@ function helpers(
   chosen: SpeechSynthesisVoice,
   language: Language,
 ): SpeechSynthesisVoice[] {
-  const others = voicesOf(voices, language, gender).filter((v) => v !== chosen);
+  const others = voicesOf(voices, language, gender).filter((v) => v !== chosen && !isOwn(v));
   const offline = others.find((v) => v.localService);
   return [...new Set([chosen, others[0], offline])].filter((v) => v !== undefined);
 }
@@ -129,6 +183,8 @@ interface Part {
 const RETRIES = [250, 1200];
 /** Online voices sometimes never start, and don't report that either. */
 const TOO_QUIET = 10_000;
+/** The program with the own voices loads a language the first time it is used. */
+const OWN_TOO_QUIET = 45_000;
 
 /**
  * Read the parts one after another. Edge's natural voices come over the
@@ -158,32 +214,85 @@ function speak(
       round++;
       clearTimeout(watch);
       silence();
+      hushOwn();
       queue = [];
-      window.speechSynthesis.cancel();
+      if (supported()) window.speechSynthesis.cancel();
       console.error("reading aloud stopped:", code, voiceFor(left[0]).name);
       if (code === "not-allowed")
         return fail(
           "Your browser blocked automatic reading. Press the speaker button to start it.",
         );
       left = [{ ...left[0], text: left[0].text.slice(heard) }, ...left.slice(1)];
+      const ownFailed = isOwn(voiceFor(left[0]));
+      // Their program was closed, most likely: go on with another voice at once.
+      if (ownFailed) failures = RETRIES.length;
       let wait = RETRIES[failures++];
       if (wait === undefined) {
         lost.add(voiceFor(left[0]));
         if (left[0].voices.every((v) => lost.has(v)))
           return fail(
-            `The voice stopped (${code}). Check your internet connection and try again, or choose another voice in the Narrator menu.`,
+            ownFailed
+              ? "Your own voice did not answer. Start the voices on this computer and try again."
+              : `The voice stopped (${code}). Check your internet connection and try again, or choose another voice in the Narrator menu.`,
           );
-        failures = RETRIES.length;
+        failures = ownFailed ? 0 : RETRIES.length;
         wait = RETRIES[0];
       }
       watch = setTimeout(() => current === run && begin(), wait);
     };
     const listenFor = () => {
       clearTimeout(watch);
-      watch = setTimeout(() => trouble("no sound"), TOO_QUIET);
+      watch = setTimeout(
+        () => trouble("no sound"),
+        isOwn(voiceFor(left[0])) ? OWN_TOO_QUIET : TOO_QUIET,
+      );
+    };
+    const next = () => {
+      silence();
+      failures = 0;
+      heard = 0;
+      left = left.slice(1);
+      if (left.length > 0) return true;
+      clearTimeout(watch);
+      queue = [];
+      set({ speakingId: null, speaker: null });
+      return false;
     };
 
-    queue = left.map((part) => {
+    const ownPart = left.findIndex((part) => isOwn(voiceFor(part)));
+    if (ownPart === 0) {
+      const ask = (part: Part): Spoken | null => {
+        const voice = voiceFor(part);
+        if (!isOwn(voice)) return null;
+        const ready = spoken.find((s) => s.part === part);
+        if (ready) return ready.speech;
+        const speech = speakOwn(part.text, voice, state.rate);
+        spoken.push({ part, speech });
+        return speech;
+      };
+      const [part, following] = left;
+      listenFor();
+      ask(part)!
+        .play(() => {
+          if (!active()) return;
+          clearTimeout(watch);
+          ownSpeaking = true;
+          if (state.speaker !== part.speaker) set({ speaker: part.speaker });
+          if (following) ask(following);
+        })
+        .then(
+          () => {
+            if (!active()) return;
+            spoken = spoken.filter((s) => s.part !== part);
+            if (next()) begin();
+          },
+          (error: unknown) => trouble(error instanceof Error ? error.message : "own-voice-failed"),
+        );
+      return;
+    }
+
+    // The browser reads until the first part for an own voice.
+    queue = (ownPart < 0 ? left : left.slice(0, ownPart)).map((part, i, all) => {
       const utterance = new SpeechSynthesisUtterance(part.text);
       utterance.voice = voiceFor(part);
       utterance.lang = utterance.voice.lang;
@@ -206,14 +315,9 @@ function speak(
       };
       utterance.onend = () => {
         if (!active()) return;
-        silence();
-        failures = 0;
-        heard = 0;
-        left = left.slice(1);
-        if (left.length > 0) return listenFor();
-        clearTimeout(watch);
-        queue = [];
-        set({ speakingId: null, speaker: null });
+        if (!next()) return;
+        if (i < all.length - 1) listenFor();
+        else begin();
       };
       utterance.onerror = (event) => {
         if (event.error !== "interrupted" && event.error !== "canceled") trouble(event.error);
@@ -232,6 +336,7 @@ export const narrator = {
     clearTimeout(watch);
     queue = [];
     silence();
+    hushOwn();
     if (supported()) window.speechSynthesis.cancel();
     if (state.speakingId) set({ speakingId: null, speaker: null });
   },
@@ -247,7 +352,10 @@ export const narrator = {
     const current = run;
     set({ speakingId: id, error: null });
 
-    const voices = await voicesReady();
+    const browserVoices = await voicesReady();
+    // The program with the own voices may have been started or closed in the meantime.
+    if (state.ownVoices && state.ownStatus !== "searching") await findOwn(1500);
+    const voices = [...browserVoices, ...ownVoices];
     // Some browsers drop speech that starts in the same moment as a cancel.
     if (wasSpeaking) await new Promise((resolve) => setTimeout(resolve, 60));
     if (current !== run) return;
@@ -325,7 +433,11 @@ export const narrator = {
   },
 
   /** How far the narrator's mouth is open at this moment, from 0 to 1. */
-  mouth: () => (state.speaker ? 0 : mouthOpening(performance.now(), soundSince, word, state.rate)),
+  mouth: () => {
+    if (state.speaker) return 0;
+    if (ownSpeaking) return ownLoudness();
+    return mouthOpening(performance.now(), soundSince, word, state.rate);
+  },
 
   /** Read a newly written message, if the player has automatic reading on. */
   autoRead(id: string, markdown: string, speakers?: Speaker[]) {
@@ -333,11 +445,32 @@ export const narrator = {
     if (state.auto) void narrator.play(id, markdown, speakers);
   },
 
+  /** Switch the player's own voices on or off. The first one then reads, until another is chosen. */
+  async useOwn(on: boolean) {
+    narrator.stop();
+    narrator.configure({ ownVoices: on });
+    if (!on) {
+      ownVoices = [];
+      set({ ownStatus: "off" });
+      return refresh();
+    }
+    await findOwn();
+    const first = (lang: string) => ownVoices.find((v) => v.lang.startsWith(lang))?.name;
+    const known = (name: string | null) => ownVoices.some((v) => v.name === name);
+    narrator.configure({
+      voice: known(state.voice) ? state.voice : (first("en") ?? state.voice),
+      voiceNl: known(state.voiceNl) ? state.voiceNl : (first("nl") ?? state.voiceNl),
+    });
+  },
+
   configure(patch: Partial<NarratorSettings>) {
     set(patch);
     try {
-      const { auto, voice, voiceNl, rate, cast } = state;
-      localStorage.setItem(SETTINGS_KEY, JSON.stringify({ auto, voice, voiceNl, rate, cast }));
+      const { auto, voice, voiceNl, rate, cast, ownVoices } = state;
+      localStorage.setItem(
+        SETTINGS_KEY,
+        JSON.stringify({ auto, voice, voiceNl, rate, cast, ownVoices }),
+      );
     } catch {
       /* The choice still applies until the page is closed. */
     }

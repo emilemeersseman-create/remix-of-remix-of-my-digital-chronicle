@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { narrator, useNarrator } from "@/lib/narrator";
+import { isOwn } from "@/lib/own-voices";
 import { femaleVoices, isNatural, selectFemaleVoice, voiceLabel } from "@/lib/speech";
 
 const LANGUAGES = [
@@ -29,6 +30,8 @@ export function NarratorMenu() {
   const auto = useNarrator((s) => s.auto);
   const cast = useNarrator((s) => s.cast);
   const rate = useNarrator((s) => s.rate);
+  const own = useNarrator((s) => s.ownVoices);
+  const ownStatus = useNarrator((s) => s.ownStatus);
   const voice = useNarrator((s) => s.voice);
   const voiceNl = useNarrator((s) => s.voiceNl);
   const chosen = { voice, voiceNl };
@@ -73,6 +76,23 @@ export function NarratorMenu() {
             Characters speak their own lines. Press a face to change that person's voice.
           </label>
 
+          <label className="mt-2 flex cursor-pointer items-start gap-2 text-sm text-foreground">
+            <input
+              type="checkbox"
+              className="mt-1"
+              checked={own}
+              onChange={(e) => void narrator.useOwn(e.target.checked)}
+            />
+            Use my own voices from this computer
+          </label>
+          {own && ownStatus !== "ready" && (
+            <p role="status" className="mt-1 pl-6 text-xs text-muted-foreground">
+              {ownStatus === "searching"
+                ? "Looking for your voices. If the browser asks to reach this device, choose Allow."
+                : "Not found, so another voice reads. Start your voices on this computer, open the app in its own tab, and tick this again."}
+            </p>
+          )}
+
           <div className="mt-3 flex gap-2" role="group" aria-label="Reading speed">
             {SPEEDS.map((s) => (
               <button
@@ -94,7 +114,8 @@ export function NarratorMenu() {
 
           <div className="mt-3 max-h-[40vh] overflow-y-auto" role="group" aria-label="Voice">
             {LANGUAGES.map(({ language, setting, label, sample: text }) => {
-              const voices = femaleVoices(all, language);
+              const found = femaleVoices(all, language);
+              const voices = [...found.filter(isOwn), ...found.filter((v) => !isOwn(v))];
               const active = selectFemaleVoice(all, chosen[setting], language);
               return (
                 <div key={language} role="group" aria-label={label} className="mb-3 last:mb-0">

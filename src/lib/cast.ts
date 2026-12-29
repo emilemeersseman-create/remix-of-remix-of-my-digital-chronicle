@@ -75,7 +75,8 @@ const soundOf = (v: VoiceLike) => naturalName(v) ?? v.name;
 
 /** One voice per way of sounding: Edge lists some of them twice. */
 export function castable<T extends VoiceLike>(voices: T[], language: Language, gender: Gender): T[] {
-  const all = voicesOf(voices, language, gender);
+  // The player's own voices are for whoever the player gives them to.
+  const all = voicesOf(voices, language, gender).filter((v) => !v.own);
   const good = all.some(isNatural) ? all.filter(isNatural) : all;
   return good.filter((v, i) => good.findIndex((o) => soundOf(o) === soundOf(v)) === i);
 }

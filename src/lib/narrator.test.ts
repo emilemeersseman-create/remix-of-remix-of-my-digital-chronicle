@@ -140,3 +140,28 @@ test("a character who narrates uses the chosen voice, and another one when it is
   expect(new Set(said.map((s) => s.voice))).toEqual(new Set([ava]));
   narrator.speakAs("woman");
 });
+
+test("when an own voice does not answer, another voice reads the whole text", async () => {
+  const realFetch = globalThis.fetch;
+  let asked = 0;
+  globalThis.fetch = (async (url: string) => {
+    if (url.endsWith("/voices"))
+      return Response.json({ voices: [{ id: "test", name: "Test Voice", languages: ["en"] }] });
+    asked++;
+    throw new Error("closed");
+  }) as unknown as typeof fetch;
+  try {
+    await narrator.useOwn(true);
+    expect(narratorState().ownStatus).toBe("ready");
+    expect(narratorState().voice).toBe("Test Voice");
+    await read();
+    expect(asked).toBeGreaterThan(0);
+    expect(narratorState().error).toBeNull();
+    expect(said.map((s) => s.text)).toEqual(TEXT.split("\n"));
+    expect(said.every((s) => s.voice.startsWith("Microsoft"))).toBe(true);
+  } finally {
+    await narrator.useOwn(false);
+    narrator.configure({ voice: null });
+    globalThis.fetch = realFetch;
+  }
+});
