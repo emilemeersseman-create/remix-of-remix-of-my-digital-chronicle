@@ -35,6 +35,7 @@ function explain(e: unknown, otherwise: string): string {
   const msg = e instanceof Error ? e.message : "";
   if (msg.includes("RATE_LIMIT")) return "That was too quick after the last request. Wait a moment and try again.";
   if (msg.includes("PAYMENT_REQUIRED")) return "AI credits exhausted. Add credits in Settings → Workspace → Usage.";
+  if (msg.startsWith("Google")) return msg;
   return otherwise;
 }
 

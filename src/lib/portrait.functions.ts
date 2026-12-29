@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { GATEWAY_URL, logUsage, STORY_MODEL, withLowEffort } from "./gateway";
+import { askStory } from "./gateway";
 import { paintPrompt } from "./painter";
 import { readMouth } from "./talking-photo";
 
@@ -68,31 +68,23 @@ export const findMouth = createServerFn({ method: "POST" })
     z.object({ image: z.string().startsWith("data:image/").max(2_000_000) }).parse(d),
   )
   .handler(async ({ data }) => {
-    const key = gatewayKey();
-    const res = await withLowEffort((extra) =>
-      fetch(GATEWAY_URL, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-        body: JSON.stringify({
-          model: STORY_MODEL,
-          messages: [
-            {
-              role: "user",
-              content: [
-                {
-                  type: "text",
-                  text: "Give the box that tightly fits this person's lips, as [ymin, xmin, ymax, xmax] on a scale from 0 to 1000. Answer with only those four numbers in square brackets.",
-                },
-                { type: "image_url", image_url: { url: data.image } },
-              ],
-            },
-          ],
-          ...extra,
-        }),
-      }),
+    const json = await askStory(
+      "mouth",
+      {
+        messages: [
+          {
+            role: "user",
+            content: [
+              {
+                type: "text",
+                text: "Give the box that tightly fits this person's lips, as [ymin, xmin, ymax, xmax] on a scale from 0 to 1000. Answer with only those four numbers in square brackets.",
+              },
+              { type: "image_url", image_url: { url: data.image } },
+            ],
+          },
+        ],
+      },
+      { low: true },
     );
-    if (!res.ok) throw new Error(`AI gateway error: ${res.status}`);
-    const json = await res.json();
-    logUsage("mouth", json);
     return { mouth: readMouth(String(json.choices?.[0]?.message?.content ?? "")) };
   });

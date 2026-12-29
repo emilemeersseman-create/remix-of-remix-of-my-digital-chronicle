@@ -10,7 +10,7 @@ import {
   mergeLeverage,
   mergeMatters,
 } from "./dealings";
-import { GATEWAY_URL, STORY_MODEL, logUsage, withLowEffort, withTurnNotes } from "./gateway";
+import { GOOGLE_SILENT, askStory, usesGoogle, withTurnNotes } from "./gateway";
 import { openBoxesRule, pastSection, withOpenBoxes } from "./setup-text";
 import { forget } from "./edits";
 import { namingNote } from "./names";
@@ -260,9 +260,6 @@ function turnNotes(data: z.infer<typeof turnInputSchema>): string {
 export const playTurn = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => turnInputSchema.parse(d))
   .handler(async ({ data }) => {
-    const key = process.env.LOVABLE_API_KEY;
-    if (!key) throw new Error("LOVABLE_API_KEY not configured");
-
     const action = withTurnNotes(turnNotes(data), withOocReminder(data.userMessage));
     const messages = [
       { role: "system", content: systemPrompt(data.setup, data.summary, data.world, data.pictureNotes) },
@@ -278,22 +275,9 @@ export const playTurn = createServerFn({ method: "POST" })
       },
     ];
 
-    const res = await withLowEffort((extra) =>
-      fetch(GATEWAY_URL, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ model: STORY_MODEL, messages, stream: false, ...extra }),
-      }),
-    );
-
-    if (res.status === 429) throw new Error("RATE_LIMIT");
-    if (res.status === 402) throw new Error("PAYMENT_REQUIRED");
-    if (res.status === 403) throw new Error("FORBIDDEN");
-    if (!res.ok) throw new Error(`AI gateway error: ${res.status}`);
-
-    const json = await res.json();
-    logUsage("story", json);
+    const json = await askStory("story", { messages, stream: false }, { low: true });
     const narration: string = json.choices?.[0]?.message?.content ?? "";
+    if (!narration.trim() && usesGoogle()) throw new Error(GOOGLE_SILENT);
     return { narration };
   });
 
@@ -439,33 +423,20 @@ function appendNew(old: string[], added: unknown): string[] {
 export const describePicture = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({ image: imageSchema }).parse(d))
   .handler(async ({ data }) => {
-    const key = process.env.LOVABLE_API_KEY;
-    if (!key) throw new Error("LOVABLE_API_KEY not configured");
-
-    const res = await withLowEffort((extra) => fetch(GATEWAY_URL, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model: STORY_MODEL,
-        messages: [
-          {
-            role: "user",
-            content: [
-              {
-                type: "text",
-                text: "Describe this picture for a storyteller who cannot see it. In at most 90 words of plain text, state only what is visible: what it is, style, materials, colours, size, surroundings, distinctive details and any readable text. No introduction.",
-              },
-              { type: "image_url", image_url: { url: data.image } },
-            ],
-          },
-        ],
-        ...extra,
-      }),
-    }));
-    if (!res.ok) throw new Error(`AI gateway error: ${res.status}`);
-
-    const json = await res.json();
-    logUsage("picture", json);
+    const json = await askStory("picture", {
+      messages: [
+        {
+          role: "user",
+          content: [
+            {
+              type: "text",
+              text: "Describe this picture for a storyteller who cannot see it. In at most 90 words of plain text, state only what is visible: what it is, style, materials, colours, size, surroundings, distinctive details and any readable text. No introduction.",
+            },
+            { type: "image_url", image_url: { url: data.image } },
+          ],
+        },
+      ]
+    }, { low: true });
     const description = String(json.choices?.[0]?.message?.content ?? "").trim();
     if (!description) throw new Error("No description returned");
     return { description };
@@ -484,27 +455,20 @@ export const fillCharacters = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data }) => {
-    const key = process.env.LOVABLE_API_KEY;
-    if (!key) throw new Error("LOVABLE_API_KEY not configured");
-
     const transcript = data.messages.map((m) => `${m.role.toUpperCase()}: ${m.content}`).join("\n\n");
-    const res = await fetch(GATEWAY_URL, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model: STORY_MODEL,
-        messages: [
-          {
-            role: "system",
-            content: `You keep the character cards of a long roleplay campaign. Read this part of the story, which follows what the cards already say, and call update_characters once. Cover every named character who matters or could return, and skip passers-by. Never invent anything.
+    const json = await askStory("older cards", {
+      messages: [
+        {
+          role: "system",
+          content: `You keep the character cards of a long roleplay campaign. Read this part of the story, which follows what the cards already say, and call update_characters once. Cover every named character who matters or could return, and skip passers-by. Never invent anything.
 ${FEELINGS_RULE}
 
 The player's character at the start: ${data.setup.persona}
 Era: ${data.setup.era}. Setting: ${data.setup.setting}`,
-          },
-          {
-            role: "user",
-            content: `CARDS SO FAR:
+        },
+        {
+          role: "user",
+          content: `CARDS SO FAR:
 ${describeCharacters(data.characters, namedIn(data.characters, transcript), Infinity)}
 
 KNOWN RELATIONSHIPS:
@@ -512,19 +476,11 @@ ${data.relationships.map((r) => `- ${r.label}: ${r.value}`).join("\n") || "(none
 
 STORY:
 ${transcript}`,
-          },
-        ],
-        tools: [fillCharactersTool],
-        tool_choice: { type: "function", function: { name: "update_characters" } },
-      }),
+        },
+      ],
+      tools: [fillCharactersTool],
+      tool_choice: { type: "function", function: { name: "update_characters" } },
     });
-
-    if (res.status === 429) throw new Error("RATE_LIMIT");
-    if (res.status === 402) throw new Error("PAYMENT_REQUIRED");
-    if (!res.ok) throw new Error(`AI gateway error: ${res.status}`);
-
-    const json = await res.json();
-    logUsage("older cards", json);
     let raw: unknown;
     try {
       raw = JSON.parse(json.choices?.[0]?.message?.tool_calls?.[0]?.function?.arguments).characters;
@@ -541,9 +497,6 @@ const CONTINUED_RULE = `- This campaign goes on in the world of an earlier one, 
 export const compressAndUpdate = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => summarizeInputSchema.parse(d))
   .handler(async ({ data }) => {
-    const key = process.env.LOVABLE_API_KEY;
-    if (!key) throw new Error("LOVABLE_API_KEY not configured");
-
     const transcript = data.messagesToCompress
       .map((m) => `${m.role.toUpperCase()}: ${m.content}`)
       .join("\n\n");
@@ -592,26 +545,14 @@ ${data.corrections.map((c) => `- ${c}`).join("\n") || "(none)"}
 NEW TRANSCRIPT TO FOLD IN:
 ${transcript}`;
 
-    const res = await fetch(GATEWAY_URL, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model: STORY_MODEL,
-        messages: [
-          { role: "system", content: sys },
-          { role: "user", content: user },
-        ],
-        tools: [worldUpdateTool],
-        tool_choice: { type: "function", function: { name: "update_world_state" } },
-      }),
+    const json = await askStory("bookkeeper", {
+      messages: [
+        { role: "system", content: sys },
+        { role: "user", content: user },
+      ],
+      tools: [worldUpdateTool],
+      tool_choice: { type: "function", function: { name: "update_world_state" } },
     });
-
-    if (res.status === 429) throw new Error("RATE_LIMIT");
-    if (res.status === 402) throw new Error("PAYMENT_REQUIRED");
-    if (!res.ok) throw new Error(`AI gateway error: ${res.status}`);
-
-    const json = await res.json();
-    logUsage("bookkeeper", json);
     const call = json.choices?.[0]?.message?.tool_calls?.[0];
     if (!call?.function?.arguments) throw new Error("No tool call returned");
     const args = JSON.parse(call.function.arguments);
@@ -665,9 +606,6 @@ const askInputSchema = z.object({
 export const askOutside = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => askInputSchema.parse(d))
   .handler(async ({ data }) => {
-    const key = process.env.LOVABLE_API_KEY;
-    if (!key) throw new Error("LOVABLE_API_KEY not configured");
-
     const { world } = data;
     const scene = data.recentMessages.map((m) => m.content).join("\n");
     const sys = `You advise the player of a long roleplay campaign. The player asks you something OUTSIDE the story: no time passes and no character hears it. You are a well-read expert on the campaign's time and place, and you know its record.
@@ -701,28 +639,16 @@ ${data.summary || "(just begun)"}
 LATEST SCENE:
 ${scene || "(none)"}`;
 
-    const res = await fetch(GATEWAY_URL, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model: STORY_MODEL,
-        messages: [
-          { role: "system", content: sys },
-          ...data.earlier.flatMap((e) => [
-            { role: "user", content: e.question },
-            { role: "assistant", content: e.answer },
-          ]),
-          { role: "user", content: data.question },
-        ],
-      }),
+    const json = await askStory("ask", {
+      messages: [
+        { role: "system", content: sys },
+        ...data.earlier.flatMap((e) => [
+          { role: "user", content: e.question },
+          { role: "assistant", content: e.answer },
+        ]),
+        { role: "user", content: data.question },
+      ],
     });
-
-    if (res.status === 429) throw new Error("RATE_LIMIT");
-    if (res.status === 402) throw new Error("PAYMENT_REQUIRED");
-    if (!res.ok) throw new Error(`AI gateway error: ${res.status}`);
-
-    const json = await res.json();
-    logUsage("ask", json);
     const reply = splitAnswer(String(json.choices?.[0]?.message?.content ?? ""));
     if (!reply.answer) throw new Error("No answer came back. Please ask again.");
     return reply;

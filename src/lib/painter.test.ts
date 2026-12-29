@@ -1,6 +1,8 @@
 import { afterEach, expect, test } from "bun:test";
 import { paint, painterPrompt } from "./painter";
 
+process.env.LOVABLE_API_KEY = "k";
+delete process.env.GEMINI_API_KEY;
 const real = globalThis.fetch;
 afterEach(() => void (globalThis.fetch = real));
 

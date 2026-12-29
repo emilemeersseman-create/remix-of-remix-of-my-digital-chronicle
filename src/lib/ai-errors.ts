@@ -5,7 +5,9 @@ export function whyFailed(e: unknown, otherwise: string): string {
     return "That was too quick after the last request. Wait a moment and try again.";
   if (msg.includes("PAYMENT_REQUIRED"))
     return "AI credits exhausted. Add credits in Settings → Workspace → Usage.";
-  return msg.startsWith("Neither image model") || msg.startsWith("The image service")
+  return msg.startsWith("Neither image model") ||
+    msg.startsWith("The image service") ||
+    msg.startsWith("Google")
     ? msg
     : otherwise;
 }

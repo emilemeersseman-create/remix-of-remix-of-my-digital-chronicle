@@ -1,4 +1,4 @@
-import { GATEWAY_URL, logUsage, STORY_MODEL, withLowEffort } from "./gateway";
+import { askStory } from "./gateway";
 
 const GATEWAY = "https://ai.gateway.lovable.dev/v1";
 
@@ -101,27 +101,22 @@ const VERSIONS = [
 ];
 
 /** Describe a declined scene again. The picture then really is that version. */
-async function milder(scene: string, key: string, version: string): Promise<string> {
-  const res = await withLowEffort((extra) =>
-    fetch(GATEWAY_URL, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model: STORY_MODEL,
-        messages: [
-          {
-            role: "user",
-            content: `Describe one moment from the scene below for a photographer, in at most 200 words, in English. ${version} Name everyone who is there. Keep "you" for the player. Describe only what is seen in this version, clothes included, in plain and neutral words, without saying what was changed, covered or left out.\n\n${scene.slice(0, 12000)}`,
-          },
-        ],
-        ...extra,
-      }),
-    }),
-  );
-  if (res.status === 402) throw new Error("PAYMENT_REQUIRED");
-  if (!res.ok) throw new Error(DECLINED);
-  const json = await res.json();
-  logUsage("milder scene", json);
+async function milder(scene: string, version: string): Promise<string> {
+  const json = await askStory(
+    "milder scene",
+    {
+      messages: [
+        {
+          role: "user",
+          content: `Describe one moment from the scene below for a photographer, in at most 200 words, in English. ${version} Name everyone who is there. Keep "you" for the player. Describe only what is seen in this version, clothes included, in plain and neutral words, without saying what was changed, covered or left out.\n\n${scene.slice(0, 12000)}`,
+        },
+      ],
+    },
+    { low: true },
+  ).catch((e: unknown) => {
+    if (e instanceof Error && (e.message === "PAYMENT_REQUIRED" || e.message.startsWith("Google"))) throw e;
+    throw new Error(DECLINED);
+  });
   const text = String(json.choices?.[0]?.message?.content ?? "").trim();
   if (!text) throw new Error(DECLINED);
   return text;
@@ -131,7 +126,7 @@ async function milder(scene: string, key: string, version: string): Promise<stri
 export async function paint(scene: string, key: string, faces: KnownFace[] = []): Promise<Painting> {
   const attempts = [
     async () => painterPrompt(scene, faces),
-    ...VERSIONS.map((v) => async () => painterPrompt(await milder(scene, key, v), faces, true)),
+    ...VERSIONS.map((v) => async () => painterPrompt(await milder(scene, v), faces, true)),
   ];
   // With few credits left the second model can be too expensive while the first is not.
   let onlyFirst = false;

@@ -68,7 +68,9 @@ export function AskPanel({ campaign, onChange }: Props) {
           ? "Too many questions too quickly. Wait a moment and ask again."
           : msg.includes("PAYMENT_REQUIRED")
             ? "AI credits exhausted. Add credits in Settings → Workspace → Usage."
-            : "The question could not be answered. Please ask again.",
+            : msg.startsWith("Google")
+              ? msg
+              : "The question could not be answered. Please ask again.",
       );
     } finally {
       setAsking(null);

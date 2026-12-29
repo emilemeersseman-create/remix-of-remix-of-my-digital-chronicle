@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { GATEWAY_URL, STORY_MODEL, logUsage, withLowEffort } from "./gateway";
+import { askStory } from "./gateway";
 import { namingNote } from "./names";
 import { readDraft } from "./new-campaign";
 import { GAME } from "./ready-made";
@@ -88,9 +88,6 @@ export const draftCampaign = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data }) => {
-    const key = process.env.LOVABLE_API_KEY;
-    if (!key) throw new Error("LOVABLE_API_KEY not configured");
-
     const ask = `THE PLAYER'S IDEA:
 ${data.idea || "(none; go by the pictures and what is filled in, or surprise them)"}
 
@@ -99,12 +96,7 @@ ${data.own}
 
 HOUSE RULES:
 ${data.rules.map((r) => `- ${r}`).join("\n") || "(none)"}`;
-    const res = await withLowEffort((extra) =>
-      fetch(GATEWAY_URL, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-        body: JSON.stringify({
-          model: STORY_MODEL,
+    const json = await askStory("new campaign form", {
           messages: [
             {
               role: "system",
@@ -118,17 +110,8 @@ ${data.rules.map((r) => `- ${r}`).join("\n") || "(none)"}`;
             },
           ],
           tools: [formTool],
-          tool_choice: { type: "function", function: { name: "fill_in_form" } },
-          ...extra,
-        }),
-      }),
-    );
-    if (res.status === 429) throw new Error("RATE_LIMIT");
-    if (res.status === 402) throw new Error("PAYMENT_REQUIRED");
-    if (!res.ok) throw new Error(`AI gateway error: ${res.status}`);
-
-    const json = await res.json();
-    logUsage("new campaign form", json);
+          tool_choice: { type: "function", function: { name: "fill_in_form" } }
+        }, { low: true });
     try {
       const draft = readDraft(JSON.parse(json.choices?.[0]?.message?.tool_calls?.[0]?.function?.arguments));
       if (Object.keys(draft).length) return draft;

@@ -5,6 +5,7 @@ import { BackupMenu } from "@/components/BackupMenu";
 import { FamilyLine } from "@/components/FamilyLine";
 import { NarratorMenu } from "@/components/NarratorMenu";
 import { SoundMenu } from "@/components/SoundMenu";
+import { StoryAiMenu } from "@/components/StoryAiMenu";
 import { asTree } from "@/lib/branches";
 import { campaignFile, normalize, storage } from "@/lib/storage";
 
@@ -157,6 +158,7 @@ export function CampaignHeader({ campaign, allCampaigns, onSwitch, onNew, onDele
         {family && <FamilyLine campaign={campaign} onChange={onChange} onClose={() => setFamily(false)} />}
         <NarratorMenu />
         <SoundMenu />
+        <StoryAiMenu />
         <BackupMenu onLoaded={onLoaded} />
         <button
           onClick={() => setOpen((o) => !o)}
