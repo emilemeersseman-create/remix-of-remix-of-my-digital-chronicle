@@ -20,11 +20,13 @@ import { begin } from "@/lib/ready-made";
 import { readReply, withSpeakers } from "@/lib/speakers";
 import { presentNow, withWitnesses } from "@/lib/witnesses";
 import { storage } from "@/lib/storage";
+import { shownIn, splitPicture, waitingPictures, withoutShown } from "@/lib/picture-box";
 import { keptPace, type ScenePace } from "@/lib/scene-pace";
 import { splitStatus } from "@/lib/status";
 import { PaceToggle, ScenePaceSlider, usePaceShown } from "@/components/ScenePaceSlider";
 import { splitSuggestions, withSuggestion } from "@/lib/suggestions";
 import { narrator } from "@/lib/narrator";
+import { ShownPicture } from "@/components/ShownPicture";
 import { ScenePicture, type Illustration } from "@/components/ScenePicture";
 import { messageAnchor } from "@/components/WorldBook";
 import { ReadAloud } from "@/components/ReadAloud";
@@ -35,7 +37,7 @@ import { StatusList } from "@/components/StatusList";
 import { TurnActions } from "@/components/TurnActions";
 import { PictureAttachment, PictureView } from "@/components/PictureAttachment";
 import { Button } from "@/components/ui/button";
-import { pictureKey, type Campaign, type ChatMessage, type Painting, type Picture, type Speaker } from "@/lib/types";
+import { pictureKey, type BoxPicture, type Campaign, type ChatMessage, type Painting, type Picture, type Speaker } from "@/lib/types";
 
 interface Props {
   campaign: Campaign;
@@ -208,6 +210,7 @@ export function ChatView({ campaign, onUpdate, onChange, busy: loading, onBusy, 
       const sent = promptMessages(working);
       const firstSent = working.messages.length - sent.length;
 
+      const waiting = waitingPictures(working);
       const { narration } = await withRetry(() =>
         runTurn({
           data: {
@@ -220,6 +223,7 @@ export function ChatView({ campaign, onUpdate, onChange, busy: loading, onBusy, 
             scenePace,
             userMessage: isOpener ? openingAction(working, begin, seen.shown) : contentForAI(sent[sent.length - 1]),
             images: seen.images,
+            boxNotes: waiting.map((p) => p.note),
             pictureNotes: earlierPictureNotes(working.messages, firstSent, working.setup.pictures),
             rulings: (working.rulings ?? []).map((r) => r.text),
             corrections: correctionsSince(working, firstSent),
@@ -228,10 +232,12 @@ export function ChatView({ campaign, onUpdate, onChange, busy: loading, onBusy, 
       );
       if (!narration.trim()) throw new Error("The Chronicler sent back an empty reply. Please try again.");
 
+      const { content: told, shown } = splitPicture(narration, waiting);
       const aiMsg: ChatMessage = {
         id: crypto.randomUUID(),
         role: "assistant",
-        ...readReply(narration),
+        ...readReply(told),
+        ...(shown && { shown }),
         ...keptPace(scenePace),
         ts: Date.now(),
       };
@@ -329,6 +335,8 @@ export function ChatView({ campaign, onUpdate, onChange, busy: loading, onBusy, 
   // Stays the same between renders, so a long story is not redrawn while typing.
   const campaignRef = useRef(campaign);
   campaignRef.current = campaign;
+  const changeRef = useRef(onChange);
+  changeRef.current = onChange;
   const paint = useCallback(async (id: string, content: string) => {
     const show = (illustration: Illustration) => setIllustrations((all) => ({ ...all, [id]: { ...all[id], ...illustration } }));
     show({ loading: true, error: undefined });
@@ -393,6 +401,9 @@ export function ChatView({ campaign, onUpdate, onChange, busy: loading, onBusy, 
 
   const painted = useMemo(() => newestByMessage(campaign.paintings), [campaign.paintings]);
 
+  /** Take a picture from the box out of a reply. Not while the Chronicler writes, which would bring it back. */
+  const hidePicture = useCallback((id: string) => changeRef.current((c) => withoutShown(c, id)), []);
+
   const openBranch = useRef(onBranch);
   openBranch.current = onBranch;
   const branching = useMemo<Branching>(
@@ -443,7 +454,7 @@ export function ChatView({ campaign, onUpdate, onChange, busy: loading, onBusy, 
             </div>
           )}
           {campaign.messages.map((m) => (
-            <MessageItem key={m.id} id={m.id} role={m.role} content={m.content} speakers={m.speakers} pictures={m.pictures} illustration={illustrations[m.id]} painting={painted.get(m.id)} onPaint={paint} branching={branching} />
+            <MessageItem key={m.id} id={m.id} role={m.role} content={m.content} speakers={m.speakers} pictures={m.pictures} illustration={illustrations[m.id]} painting={painted.get(m.id)} own={shownIn(m, campaign.box)} by={m.shown?.by} onHidePicture={m.shown && !loading ? hidePicture : undefined} onPaint={paint} branching={branching} />
           ))}
           {loading && (
             <div className="divider-ornament text-sm italic">
@@ -554,6 +565,9 @@ const MessageItem = memo(function MessageItem({
   pictures,
   illustration,
   painting,
+  own,
+  by,
+  onHidePicture,
   onPaint,
   branching,
 }: {
@@ -564,12 +578,17 @@ const MessageItem = memo(function MessageItem({
   pictures?: Picture[];
   illustration?: Illustration;
   painting?: Painting;
+  /** The player's own picture that came with this reply, and who gave it. */
+  own?: BoxPicture;
+  by?: string;
+  onHidePicture?: (messageId: string) => void;
   onPaint: (id: string, content: string) => void;
   branching: Branching;
 }) {
   return role === "assistant" ? (
     <article id={messageAnchor(id)} className="prose-chronicle scroll-mt-4">
       <ReactMarkdown>{splitStatus(content).story}</ReactMarkdown>
+      {own && <ShownPicture picture={own} by={by} onHide={onHidePicture && (() => onHidePicture(id))} />}
       <ScenePicture illustration={illustration} painting={painting} />
       <div className="mt-3 flex flex-wrap items-start gap-2">
         <ReadAloud id={id} text={content} speakers={speakers} />

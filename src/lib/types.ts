@@ -75,8 +75,30 @@ export interface ChatMessage {
   place?: string;
   /** On a reply: who witnessed the scene. Missing when unknown, as in replies from before this was kept. */
   present?: string[];
+  /** On a reply: the player's own picture that came with it, see `picture-box.ts`. */
+  shown?: ShownPicture;
   /** The scene pace it was written at, when that was not the normal one. */
   pace?: ScenePace;
+}
+
+/** A picture of the player's own that waits for its moment in the story. The picture itself is kept apart, see `album.ts`. */
+export interface BoxPicture {
+  id: string;
+  /** What it shows and when it fits, in the player's words. All the AI ever knows of it. */
+  note: string;
+  /** Its name in the backup folder. */
+  file: string;
+  /** May come more than once. */
+  again?: boolean;
+}
+
+/** A picture from the box that came with a reply. */
+export interface ShownPicture {
+  id: string;
+  /** The character who gave, showed or sent it. */
+  by?: string;
+  /** The player took it out of the reply, so it can still come later. */
+  hidden?: boolean;
 }
 
 export interface LedgerEntry {
@@ -297,6 +319,8 @@ export interface Campaign {
   places?: Record<string, PaintedPlace>;
   /** True to show the drawn backdrop although there is a painted one. */
   drawnPlaces?: boolean;
+  /** The player's own pictures for the story, oldest first. */
+  box?: BoxPicture[];
   /** Every painted scene, oldest first. */
   paintings?: Painting[];
   /** For a "what if" path: the campaign it was copied from, and how many messages they share. */

@@ -100,17 +100,19 @@ async function writeFile(to: Folder, name: string, content: string | Blob) {
 async function writeOne(to: Folder, c: Campaign) {
   await writeFile(to, backupName(c), source.toFile(c));
   for (const old of oldBackups(await namesIn(to), c.id)) await to.removeEntry(old);
-  await writePaintings(to, c);
+  await writePictures(to, PAINTED, c.paintings);
+  await writePictures(to, OWN, c.box);
 }
 
-/** Painted scenes get a folder of their own. A picture never changes, so each is written once. */
+/** Painted scenes and the player's own pictures get folders of their own. A picture never changes, so each is written once. */
 const PAINTED = "painted pictures";
+const OWN = "my pictures";
 
-async function writePaintings(to: Folder, c: Campaign) {
-  if (!c.paintings?.length) return;
-  const into = (await to.getDirectoryHandle(PAINTED, { create: true })) as Folder;
+async function writePictures(to: Folder, name: string, pictures: { id: string; file: string }[] = []) {
+  if (!pictures.length) return;
+  const into = (await to.getDirectoryHandle(name, { create: true })) as Folder;
   const have = new Set(await namesIn(into));
-  for (const { id, file } of c.paintings) {
+  for (const { id, file } of pictures) {
     if (have.has(file)) continue;
     const picture = await albumDb.get("pictures", id);
     if (picture instanceof Blob) await writeFile(into, file, picture);
@@ -313,15 +315,18 @@ export const backup = {
     return found.sort((a, b) => b.at - a.at);
   },
 
-  /** A painted scene from the folder, or null when it is not there. */
+  /** A painted scene or one of the player's own pictures from the folder, or null when it is not there. */
   async picture(file: string): Promise<Blob | null> {
     if (state.status !== "on" || !folder) return null;
-    try {
-      const from = await folder.getDirectoryHandle(PAINTED);
-      return await (await from.getFileHandle(file)).getFile();
-    } catch {
-      return null;
+    for (const name of [PAINTED, OWN]) {
+      try {
+        const from = await folder.getDirectoryHandle(name);
+        return await (await from.getFileHandle(file)).getFile();
+      } catch {
+        // Not in this one.
+      }
     }
+    return null;
   },
 
   async stop() {

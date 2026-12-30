@@ -20,6 +20,7 @@ import { PLACE_FORMAT, PRESENT_FORMAT, WITNESS_RULES, sceneFor } from "./witness
 import { TIES_FIELD } from "./ties";
 import { SPEAKER_FORMAT } from "./speakers";
 import { paint } from "./painter";
+import { boxNote } from "./picture-box";
 import { TALK_ENDING, scenePaceNote } from "./scene-pace";
 import { PACE_GUIDANCE } from "./types";
 
@@ -126,6 +127,8 @@ const turnInputSchema = z.object({
   scenePace: z.enum(["talk", "linger", "normal", "move"]).default("normal"),
   /** Pictures attached to this action, as data URLs. */
   images: z.array(imageSchema).max(6).default([]),
+  /** The player's notes on the pictures that may come with this reply. */
+  boxNotes: z.array(z.string()).default([]),
   /** What earlier pictures showed. */
   pictureNotes: z.array(z.string()).default([]),
   ...playerWordSchema,
@@ -258,6 +261,7 @@ function turnNotes(data: z.infer<typeof turnInputSchema>): string {
     REACTION_REMINDER,
     namingNote(),
     scenePaceNote(data.scenePace),
+    boxNote(data.boxNotes),
     playerWord(data.rulings, data.corrections),
     data.scenePace === "talk"
       ? TALK_ENDING

@@ -128,10 +128,10 @@ export function CampaignHeader({ campaign, allCampaigns, onSwitch, onNew, onDele
         ))}
         <button
           onClick={onBook}
-          title="Your painted scenes, the places you have been, and who is bound to whom"
+          title="Your painted scenes, your own pictures for the story, the places you have been, and who is bound to whom"
           className="min-h-10 rounded border border-border px-3.5 text-[13px] text-foreground hover:border-gold hover:text-gold"
         >
-          Album, map, people
+          Pictures, map, people
         </button>
         <div className="relative">
           <button

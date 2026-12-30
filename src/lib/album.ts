@@ -4,14 +4,18 @@ import { albumDb } from "./browser-db";
 import type { Campaign, Painting } from "./types";
 
 /** As a JPEG, which takes about a fifth of the room of what the painter sends. */
-async function asJpeg(source: string): Promise<Blob> {
-  const bitmap = await createImageBitmap(await (await fetch(source)).blob());
+async function asJpeg(source: Blob, longest = Infinity): Promise<Blob> {
+  const bitmap = await createImageBitmap(source);
+  const scale = Math.min(1, longest / Math.max(bitmap.width, bitmap.height));
   const canvas = document.createElement("canvas");
-  canvas.width = bitmap.width;
-  canvas.height = bitmap.height;
+  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
   const context = canvas.getContext("2d");
   if (!context) throw new Error("This browser cannot prepare pictures.");
-  context.drawImage(bitmap, 0, 0);
+  // A JPEG has no see-through parts; without this they turn black.
+  context.fillStyle = "#fff";
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
   bitmap.close();
   return new Promise((resolve, reject) =>
     canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("no picture"))), "image/jpeg", 0.9),
@@ -27,20 +31,33 @@ function asDataUrl(blob: Blob): Promise<string> {
   });
 }
 
-/** What a campaign file carries besides the campaign: its painted scenes, by id. */
+/** A picture that is kept here: a painted scene, or one of the player's own from the box. */
+export type Kept = Pick<Painting, "id" | "file">;
+
+/** Every picture of a campaign that is kept here. */
+export const keptPictures = (c: Pick<Campaign, "paintings" | "box">): Kept[] => [...(c.paintings ?? []), ...(c.box ?? [])];
+
+/** Longest side, in pixels, of the player's own pictures. */
+const OWN_SIZE = 1920;
+
+/** What a campaign file carries besides the campaign: its pictures, by id. */
 interface WithPictures {
-  paintings?: Painting[];
   albumPictures?: Record<string, string>;
 }
 
-/** The painted scenes themselves. Which ones there are is kept in the campaign. */
+/** The pictures themselves. Which ones there are is kept in the campaign. */
 export const album = {
   async keep(id: string, image: string) {
-    await albumDb.put("pictures", id, await asJpeg(image));
+    await albumDb.put("pictures", id, await asJpeg(await (await fetch(image)).blob()));
+  },
+
+  /** Keep a picture the player added, not larger than a screen needs. */
+  async keepOwn(id: string, picture: Blob) {
+    await albumDb.put("pictures", id, await asJpeg(picture, OWN_SIZE));
   },
 
   /** From this browser, or else from the backup folder. Null when it is in neither. */
-  async load({ id, file }: Pick<Painting, "id" | "file">): Promise<Blob | null> {
+  async load({ id, file }: Kept): Promise<Blob | null> {
     const kept = await albumDb.get("pictures", id).catch(() => null);
     if (kept instanceof Blob) return kept;
     const saved = await backup.picture(file);
@@ -49,8 +66,8 @@ export const album = {
   },
 
   /** Remove pictures that no campaign shows any more. A "what if" path shares those of its original. */
-  forget(gone: Painting[], left: Campaign[]) {
-    const used = new Set(left.flatMap((c) => c.paintings ?? []).map((p) => p.id));
+  forget(gone: Kept[], left: Campaign[]) {
+    const used = new Set(left.flatMap(keptPictures).map((p) => p.id));
     for (const { id } of gone)
       if (!used.has(id))
         void albumDb.remove("pictures", id).catch((e) => console.error("a picture stayed behind:", e));
@@ -58,9 +75,10 @@ export const album = {
 
   /** A campaign with its pictures inside, for a file that must work in any browser. */
   async pack<C extends Campaign>(c: C): Promise<C> {
-    if (!c.paintings?.length) return c;
+    const pictures = keptPictures(c);
+    if (!pictures.length) return c;
     const albumPictures: Record<string, string> = {};
-    for (const p of c.paintings) {
+    for (const p of pictures) {
       const blob = await album.load(p);
       if (blob) albumPictures[p.id] = await asDataUrl(blob);
     }
@@ -79,8 +97,8 @@ export const album = {
   },
 };
 
-/** The address of a painted scene, undefined while it is looked up, null when it is lost. */
-export function usePainting(painting?: Painting): string | null | undefined {
+/** The address of a kept picture, undefined while it is looked up, null when it is lost. */
+export function usePainting(painting?: Kept): string | null | undefined {
   const [found, setFound] = useState<{ id: string; url: string | null }>();
   const id = painting?.id;
   const file = painting?.file ?? "";

@@ -1,4 +1,4 @@
-import { album } from "./album";
+import { album, keptPictures } from "./album";
 import { backup } from "./backup";
 import { browserDb } from "./browser-db";
 import type { Campaign } from "./types";
@@ -124,7 +124,8 @@ export function createSaves(
       );
     },
     remove(id: string) {
-      const gone = saves.get(id)?.paintings ?? [];
+      const deleted = saves.get(id);
+      const gone = deleted ? keptPictures(deleted) : [];
       cache = cache.filter((c) => c.id !== id);
       album.forget(gone, cache);
       write(() => browserDb.remove("campaigns", id));
