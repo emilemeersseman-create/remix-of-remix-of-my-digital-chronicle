@@ -37,7 +37,10 @@ export function paintingOf(
   const at = Math.max(0, c.messages.findIndex((m) => m.id === messageId));
   const where = placeAt(c, at);
   const date = recordAt(c, at).currentDate || c.setup.era;
-  const clock = ledger(c.messages[at], "Time");
+  // Replies in a conversation leave the ledger out, and hardly any time passes in one.
+  let told = at;
+  while (told > 0 && c.messages[told]?.pace === "talk" && !ledger(c.messages[told], "Time")) told--;
+  const clock = ledger(c.messages[told], "Time");
   const day = [now.getFullYear(), now.getMonth() + 1, now.getDate()]
     .map((n) => String(n).padStart(2, "0"))
     .join("-");

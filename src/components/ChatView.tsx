@@ -20,7 +20,9 @@ import { begin } from "@/lib/ready-made";
 import { readReply, withSpeakers } from "@/lib/speakers";
 import { presentNow, withWitnesses } from "@/lib/witnesses";
 import { storage } from "@/lib/storage";
+import { keptPace, type ScenePace } from "@/lib/scene-pace";
 import { splitStatus } from "@/lib/status";
+import { PaceToggle, ScenePaceSlider, usePaceShown } from "@/components/ScenePaceSlider";
 import { splitSuggestions, withSuggestion } from "@/lib/suggestions";
 import { narrator } from "@/lib/narrator";
 import { ScenePicture, type Illustration } from "@/components/ScenePicture";
@@ -59,6 +61,7 @@ export function ChatView({ campaign, onUpdate, onChange, busy: loading, onBusy, 
   const [input, setInput] = useState("");
   const [pictures, setPictures] = useState<Picture[]>([]);
   const [adding, setAdding] = useState(false);
+  const [paceShown, togglePace] = usePaceShown();
   const fileRef = useRef<HTMLInputElement>(null);
   const textRef = useRef<HTMLTextAreaElement>(null);
   const [fillingCards, setFillingCards] = useState(false);
@@ -194,6 +197,8 @@ export function ChatView({ campaign, onUpdate, onChange, busy: loading, onBusy, 
 
     try {
       const isOpener = working.messages.length === 0;
+      // The opening has a whole world to set up, so it is always told at the normal pace.
+      const scenePace: ScenePace = isOpener ? "normal" : (working.scenePace ?? "normal");
       const seen = await lookAtPictures(working, (isOpener ? working.setup.pictures : working.messages.at(-1)?.pictures) ?? []);
       if (seen.campaign !== working) {
         working = seen.campaign;
@@ -212,6 +217,7 @@ export function ChatView({ campaign, onUpdate, onChange, busy: loading, onBusy, 
             // The newest action goes separately, as userMessage.
             recentMessages: sent.slice(0, -1).map((m) => ({ role: m.role, content: withWitnesses(withSpeakers(splitSuggestions(contentForAI(m)).story, m), m) })),
             present: presentNow(working.messages),
+            scenePace,
             userMessage: isOpener ? openingAction(working, begin, seen.shown) : contentForAI(sent[sent.length - 1]),
             images: seen.images,
             pictureNotes: earlierPictureNotes(working.messages, firstSent, working.setup.pictures),
@@ -226,6 +232,7 @@ export function ChatView({ campaign, onUpdate, onChange, busy: loading, onBusy, 
         id: crypto.randomUUID(),
         role: "assistant",
         ...readReply(narration),
+        ...keptPace(scenePace),
         ts: Date.now(),
       };
 
@@ -288,7 +295,7 @@ export function ChatView({ campaign, onUpdate, onChange, busy: loading, onBusy, 
       pictures,
     };
     const next = storage.update(campaign.id, (c) =>
-      withOocRulings({ ...c, messages: [...c.messages, message] }, message),
+      withOocRulings({ ...c, messages: [...c.messages, { ...message, ...keptPace(c.scenePace) }] }, message),
     );
     if (!next) return;
     onUpdate(next);
@@ -464,6 +471,7 @@ export function ChatView({ campaign, onUpdate, onChange, busy: loading, onBusy, 
 
       <form onSubmit={onSubmit} className="border-t border-border bg-card/60 p-4">
         <SuggestedActions suggestions={suggestions} disabled={loading} onPick={pick} />
+        {paceShown && <ScenePaceSlider pace={campaign.scenePace} onPace={(scenePace) => onChange((c) => ({ ...c, scenePace }))} />}
         {pictures.length > 0 && (
           <div className="mb-3 flex gap-2 overflow-x-auto">
             {pictures.map((picture) => (
@@ -516,7 +524,7 @@ export function ChatView({ campaign, onUpdate, onChange, busy: loading, onBusy, 
                 onSubmit(e as unknown as React.FormEvent);
               }
             }}
-            placeholder="What do you do? You can also paste a picture."
+            placeholder={campaign.scenePace === "talk" ? "What do you say?" : "What do you do? You can also paste a picture."}
             rows={2}
             disabled={loading}
             className="min-w-0 flex-1 resize-none rounded border border-border bg-input px-4 py-3 font-serif text-base text-foreground placeholder:text-muted-foreground focus:border-gold focus:outline-none disabled:opacity-50"
@@ -526,11 +534,12 @@ export function ChatView({ campaign, onUpdate, onChange, busy: loading, onBusy, 
             disabled={loading || adding || (!input.trim() && pictures.length === 0)}
             className="rounded bg-gradient-gold px-6 font-serif text-base font-medium tracking-wide text-ink shadow-gold transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
           >
-            Act
+            {campaign.scenePace === "talk" ? "Say" : "Act"}
           </button>
         </div>
-        <div className="mt-2 text-center text-xs text-muted-foreground">
-          Enter to act · Shift+Enter for a new line · (OOC: ...) to instruct the AI
+        <div className="mt-2 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-center text-xs text-muted-foreground">
+          <PaceToggle pace={campaign.scenePace} shown={paceShown} onToggle={togglePace} />
+          <span>Enter to act · Shift+Enter for a new line · (OOC: ...) to instruct the AI</span>
         </div>
       </form>
     </div>

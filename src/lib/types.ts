@@ -1,5 +1,6 @@
 import type { CampaignForm } from "./new-campaign";
 import type { Mouth } from "./talking-photo";
+import type { ScenePace } from "./scene-pace";
 
 export type Role = "user" | "assistant" | "system";
 
@@ -74,6 +75,8 @@ export interface ChatMessage {
   place?: string;
   /** On a reply: who witnessed the scene. Missing when unknown, as in replies from before this was kept. */
   present?: string[];
+  /** The scene pace it was written at, when that was not the normal one. */
+  pace?: ScenePace;
 }
 
 export interface LedgerEntry {
@@ -258,6 +261,8 @@ export interface Campaign {
   form?: CampaignForm;
   /** The record at the very start, before any message. */
   origin?: WorldState;
+  /** How the next reply is told. Missing means normal. */
+  scenePace?: ScenePace;
   createdAt: number;
   updatedAt: number;
   messages: ChatMessage[];

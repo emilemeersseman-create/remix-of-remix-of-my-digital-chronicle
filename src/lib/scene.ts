@@ -1,7 +1,7 @@
 import { PRESENT_DAY } from "./ready-made";
 import { stripLedger } from "./speech";
 import { splitSuggestions } from "./suggestions";
-import type { Campaign } from "./types";
+import type { Campaign, ChatMessage } from "./types";
 
 export type Light = "morning" | "day" | "evening" | "night";
 export type Weather = "clear" | "rain" | "snow" | "fog";
@@ -141,11 +141,15 @@ export function sceneOf({
     .filter((m) => m.role === "assistant")
     .slice(-3)
     .map((m) => m.content);
-  const latest = replies.at(-1) ?? "";
+  // Replies in a conversation leave the ledger out while nothing in it changes, so look back to where it began.
+  const told = messages.filter((m) => m.role === "assistant").reverse();
+  const began = told.findIndex((m) => m.pace !== "talk");
+  const latest = began === -1 ? told : told.slice(0, began + 1);
+  const newest = (read: (m: ChatMessage) => string | undefined) => latest.map(read).find(Boolean);
   const stories = replies.map((r) => stripLedger(splitSuggestions(r).story)).reverse();
 
-  const where = fromLedger(latest, "Location") || world.location || setup.setting;
-  const clock = fromLedger(latest, "Time");
+  const where = newest((m) => fromLedger(m.content, "Location") || m.place) || world.location || setup.setting;
+  const clock = newest((m) => fromLedger(m.content, "Time")) ?? "";
   const date = world.currentDate || setup.era;
   const when =
     !clock || !date

@@ -63,6 +63,17 @@ export function splitStatus(content: string): { story: string; status: StatusLin
   return { story: [before.trim(), after.trim()].filter(Boolean).join("\n\n"), status };
 }
 
+/**
+ * The ledger for the storyteller to continue from, when none of the messages it
+ * gets word for word has one. That happens in a long conversation.
+ */
+export function ledgerToSend(messages: ChatMessage[], firstSent: number): string {
+  if (statusNow(messages.slice(firstSent)).length > 0) return "";
+  return statusNow(messages)
+    .map((s) => `- **${s.label}**: ${s.value}`)
+    .join("\n");
+}
+
 /** The ledger as it stands now: the one in the newest reply that has one. */
 export function statusNow(messages: ChatMessage[]): StatusLine[] {
   for (let i = messages.length - 1; i >= 0; i--) {

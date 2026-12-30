@@ -1,8 +1,9 @@
+import { weight } from "./scene-pace";
 import type { Campaign, ChatMessage } from "./types";
 
 /** Messages sent to the AI word for word from before the first unrecorded one. */
 export const KEEP_BEFORE = 8;
-/** Fold messages into the record once this many are waiting (four player turns). */
+/** Fold messages into the record once this many are waiting (four player turns). A conversation counts half. */
 export const RECORD_EVERY = 8;
 
 type Memory = Pick<Campaign, "messages" | "summarizedThrough">;
@@ -24,7 +25,7 @@ export function promptMessages({ messages, summarizedThrough }: Memory): ChatMes
 
 /** The opening scene is recorded at once so the ledger starts out filled in. */
 export function shouldRecord(memory: Memory): boolean {
-  const waiting = unrecordedMessages(memory).length;
+  const waiting = weight(unrecordedMessages(memory));
   return waiting >= RECORD_EVERY || (memory.summarizedThrough < 0 && waiting > 0);
 }
 
