@@ -4,7 +4,7 @@ import { splitSuggestions } from "./suggestions";
 import type { Campaign, ChatMessage } from "./types";
 
 export type Light = "morning" | "day" | "evening" | "night";
-export type Weather = "clear" | "rain" | "snow" | "fog";
+export type Weather = "clear" | "rain" | "storm" | "snow" | "fog";
 export type Place =
   "town" | "city" | "harbour" | "sea" | "country" | "forest" | "mountains" | "desert" | "indoors";
 
@@ -24,25 +24,27 @@ export interface Scene {
 const any = (words: string) => new RegExp(`\\b(?:${words})\\b`, "i");
 
 const OUTSIDE = any(
-  "outside|streets?|squares?|markets?|alleys?|lanes?|avenue|boulevard|courtyard|gardens?|parks?|bridge|rooftops?|sidewalk|pavement",
+  "outside|streets?|squares?|markets?|alleys?|lanes?|avenue|boulevard|courtyard|gardens?|parks?|bridge|rooftops?|sidewalk|pavement|buiten|\\w*stra(?:at|ten)|\\w*plein|\\w*markt|steeg|laan|tuin|brug|binnenplaats|stoep",
 );
 const INDOORS = any(
-  "inside|indoors|\\w*rooms?|kitchen|offices?|parlou?r|study|library|tavern|inn|pub|bar|caf[eé]|diner|restaurant|shop|store|bakery|pharmacy|clinic|hospital|house|home|apartment|flat|cottage|cabin|villa|mansion|manor|palace|castle|hall|lobby|hotel|church|chapel|cathedral|temple|school|university|theatre|theater|bank|factory|mill|workshop|warehouse|stables?|cellars?|basement|attic|prison|cell|court|station|train|carriage|car|taxi|bus|elevator|corridor|gym|(?:strip ?|night)?clubs?|nachtclub|cabaret|brothel|bordello|bordeel|disco|discotheque|discotheek|casino|laundromat|laundry",
+  "inside|indoors|\\w*rooms?|kitchen|offices?|parlou?r|study|library|tavern|inn|pub|bar|caf[eé]|diner|restaurant|shop|store|bakery|pharmacy|clinic|hospital|house|home|apartment|flat|cottage|cabin|villa|mansion|manor|palace|castle|hall|lobby|hotel|church|chapel|cathedral|temple|school|university|theatre|theater|bank|factory|mill|workshop|warehouse|stables?|cellars?|basement|attic|prison|cell|court|station|train|carriage|car|taxi|bus|elevator|corridor|gym|(?:strip ?|night)?clubs?|nachtclub|cabaret|brothel|bordello|bordeel|disco|discotheque|discotheek|casino|laundromat|laundry|binnen|\\w*kamers?|keuken|kantoor|\\w*huis|bibliotheek|kroeg|herberg|winkel|bakkerij|\\w*zaal|kerk|kathedraal|kasteel|paleis|hut|fabriek|werkplaats|kelder|zolder|gevangenis|trein",
 );
 // The first that fits wins.
 const PLACES: [Place, RegExp][] = [
   [
     "harbour",
-    any("harbou?rs?|ports?|docks?|docklands|quays?|quayside|wharf|wharves|piers?|marina|shipyard"),
+    any("harbou?rs?|ports?|docks?|docklands|quays?|quayside|wharf|wharves|piers?|marina|shipyard|\\w*haven|\\w*kade|kaai|dokken|scheepswerf"),
   ],
-  ["sea", any("sea|ocean|at sea|aboard|deck|ships?|boat|beach|shore|coast|islands?")],
-  ["mountains", any("mountains?|alps|alpine|peaks?|mountain pass|summit|ravine|glacier")],
-  ["forest", any("forests?|woods?|woodland|jungle|grove|taiga")],
-  ["desert", any("deserts?|dunes?|oasis|sahara|savannah?|steppe")],
+  ["sea", any(
+      "sea|ocean|at sea|aboard|deck|ships?|boat|beach|shore|coast|islands?|\\w*zee|schip|strand|kust|eiland",
+    )],
+  ["mountains", any("mountains?|alps|alpine|peaks?|mountain pass|summit|ravine|glacier|gebergte|bergen|bergpas")],
+  ["forest", any("forests?|woods?|woodland|jungle|grove|taiga|\\w*bos|woud")],
+  ["desert", any("deserts?|dunes?|oasis|sahara|savannah?|steppe|woestijn|duinen")],
   [
     "country",
     any(
-      "farms?|farmyard|farmland|fields?|countryside|meadows?|pastures?|villages?|hamlet|vineyards?|orchards?|plantation|estate|country road|moors?|prairie|river ?bank",
+      "farms?|farmyard|farmland|fields?|countryside|meadows?|pastures?|villages?|hamlet|vineyards?|orchards?|plantation|estate|country road|moors?|prairie|river ?bank|boerderij|\\w*veld(?:en)?|platteland|weiland|weide|\\w*dorp|landgoed|wijngaard",
     ),
   ],
 ];
@@ -61,10 +63,10 @@ export function readPlace(location: string, modern: boolean): Place {
 }
 
 const LIGHTS: [Light, RegExp][] = [
-  ["night", any("midnight|night|nighttime|nightfall|small hours|after dark")],
-  ["evening", any("evening|dusk|sunset|sundown|twilight")],
-  ["morning", any("dawn|daybreak|sunrise|morning|early hours|breakfast")],
-  ["day", any("noon|midday|afternoon|day|daytime|lunch")],
+  ["night", any("midnight|night|nighttime|nightfall|small hours|after dark|middernacht|nachts?")],
+  ["evening", any("evening|dusk|sunset|sundown|twilight|\\w*avonds?|schemering|zonsondergang")],
+  ["morning", any("dawn|daybreak|sunrise|morning|early hours|breakfast|\\w*ochtends?|\\w*morgen|dageraad|zonsopgang|ontbijt")],
+  ["day", any("noon|midday|afternoon|day|daytime|lunch|\\w*middags?|overdag")],
 ];
 
 const atHour = (hour: number): Light =>
@@ -88,23 +90,69 @@ export function readLight(when: string): Light | undefined {
   return LIGHTS.find(([, words]) => words.test(when))?.[0];
 }
 
-const WEATHER: [Weather, RegExp][] = [
-  ["rain", any("rain|rains|raining|rainy|drizzle|downpour|thunderstorm|sleet")],
-  ["snow", any("snow|snows|snowing|snowfall|blizzard")],
-  ["fog", any("fog|foggy|mist|misty")],
+const words = (list: string) => `(?<!\\p{L})(?:${list})(?!\\p{L})`;
+const WEATHER: [Weather, string][] = [
+  [
+    "storm",
+    words("thunder(?:storms?|claps?)?|lightning|onweer(?:t|de)?|donder(?:t|de|slag|slagen)?|bliksem(?:t|de|flits)?"),
+  ],
+  [
+    "rain",
+    words(
+      "rain(?:s|ed|ing|y|drops?|storm|water|fall)?|drizzl(?:e|es|ing)|downpour|sleet|regen(?:t|de|achtig|druppels?|bui|buien)?|motregen(?:t|de)?|miezer(?:t|de)?|stortbui",
+    ),
+  ],
+  [
+    "snow",
+    words("snow(?:s|ed|ing|y|fall|flakes?|storm)?|blizzard|sneeuw(?:t|de|vlokken|storm)?"),
+  ],
+  ["fog", words("fog(?:gy)?|mist(?:y|ig|ige)?|nevel(?:ig|ige)?")],
+  [
+    "clear",
+    words(
+      "(?:clear|cloudless|blue|starry|starlit) (?:\\p{L}+ )?(?:sky|skies|night)|sun(?:shine|light|lit|ny)|sun (?:shines|shone|is shining|beats|breaks|blazes)|sterrenhemel|onbewolkt\\p{L}*|zonnige?|zonlicht|zonneschijn|zon schijnt|(?:heldere|blauwe) (?:hemel|lucht|nacht)",
+    ),
+  ],
 ];
+const ANY_WEATHER = new RegExp(WEATHER.map(([, w]) => `(${w})`).join("|"), "giu");
+/** "No rain", "after the rain". */
+const NO_LONGER =
+  /(?<!\p{L})(?:no|not|without|never|until|after|before|if|geen|niet|zonder|nooit|na|als|yesterday['’]s|last night['’]s)(?: (?:more|the|a|any|meer|de|het)){0,2} $/iu;
+/** "The rain has stopped", "de regen houdt op". */
+const OVER =
+  /^(?: \p{L}+){0,2} (?:stop(?:s|ped)|end(?:s|ed)|ceas(?:es|ed)|let(?:s)? up|lift(?:s|ed)|clear(?:s|ed)|pass(?:es|ed)|(?:is|was) over|gestopt|opgehouden|stopte?|houdt op|hield op|voorbij|opgetrokken|trekt op)(?!\p{L})/iu;
+/** "A rain of blows", "thunder of hooves", "donder op". */
+const FIGURE = /^ (?:of|van|check|op)(?!\p{L})/iu;
 
-/** Whichever weather is named last. */
+/** Whichever weather is named last. Rain that stopped leaves a clear sky. */
 function readWeather(story: string): Weather | undefined {
   let found: Weather | undefined;
-  let last = -1;
-  for (const [weather, words] of WEATHER)
-    for (const m of story.matchAll(new RegExp(words.source, "gi")))
-      if (m.index > last) {
-        last = m.index;
-        found = weather;
-      }
+  for (const m of story.matchAll(ANY_WEATHER)) {
+    const weather = WEATHER[m.slice(1).findIndex((g) => g !== undefined)][0];
+    const after = story.slice(m.index + m[0].length, m.index + m[0].length + 60);
+    if (FIGURE.test(after)) continue;
+    if (weather !== "clear" && (NO_LONGER.test(story.slice(0, m.index)) || OVER.test(after)))
+      found = "clear";
+    // Rain in a thunderstorm is still a thunderstorm.
+    else if (!(found === "storm" && weather === "rain")) found = weather;
+  }
   return found;
+}
+
+/**
+ * The weather now. Replies seldom repeat it, so it lasts for as long as it is the
+ * same part of the day, and otherwise for three replies.
+ */
+function weatherNow(told: ChatMessage[]): Weather {
+  let light: Light | undefined;
+  for (const [i, m] of told.slice(0, 10).entries()) {
+    const then = readLight(fromLedger(m.content, "Time"));
+    light ??= then;
+    if (i >= 3 && then !== light && then !== undefined) break;
+    const found = readWeather(stripLedger(splitSuggestions(m.content).story));
+    if (found) return found;
+  }
+  return "clear";
 }
 
 function isModern(...texts: string[]): boolean {
@@ -174,7 +222,7 @@ export function sceneOf({
     modern,
     place: readPlace(where, modern),
     light: readLight(clock) ?? readLight(date) ?? firstOf(lightInStory) ?? "day",
-    weather: firstOf(readWeather) ?? "clear",
+    weather: weatherNow(told),
     intimate: isIntimate(stories[0] ?? ""),
   };
 }
@@ -194,6 +242,9 @@ function isIntimate(story: string): boolean {
 function lightInStory(story: string): Light | undefined {
   const phrase =
     /\b(?:the|this|early|late|by|at|before|after|past)\s+(dawn|daybreak|sunrise|morning|noon|midday|afternoon|evening|dusk|sunset|twilight|nightfall|night|midnight)\b/i.exec(
+      story,
+    ) ??
+    /\b(?:de|het|deze|die|vroege|late|in de|'s)\s+(ochtend|morgen|middag|namiddag|avond|nacht|schemering|dageraad|zonsondergang|ochtends|avonds|nachts)\b/i.exec(
       story,
     );
   return phrase ? readLight(phrase[1]) : undefined;

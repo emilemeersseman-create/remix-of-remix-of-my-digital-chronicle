@@ -18,7 +18,7 @@ export function SoundOfPlace({ scene }: { scene: Scene }) {
 /** Switches the background sound on and off, and sets how loud it is. */
 export function SoundMenu() {
   const [open, setOpen] = useState(false);
-  const { on, volume, waiting } = useAmbience();
+  const { on, volume, music, musicVolume, waiting } = useAmbience();
   return (
     <div className="relative">
       <button
@@ -26,7 +26,7 @@ export function SoundMenu() {
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
         className="min-h-10 rounded border border-border px-3.5 text-[13px] text-foreground hover:border-gold hover:text-gold"
-        title="Soft sounds of the place and the weather"
+        title="Sounds of the place and the weather, and theme music"
       >
         Sound: <span className="text-gold">{on ? "On" : "Off"}</span>
       </button>
@@ -53,10 +53,32 @@ export function SoundMenu() {
               className="min-w-0 flex-1 accent-[var(--gold)]"
             />
           </label>
+          <label className="flex cursor-pointer items-center gap-2 border-t border-border pt-3">
+            <input
+              type="checkbox"
+              checked={music}
+              onChange={(e) => ambience.configure({ music: e.target.checked })}
+            />
+            Theme music when someone important walks in
+          </label>
+          <label className="flex items-center gap-3">
+            <span className="shrink-0">Volume</span>
+            <input
+              type="range"
+              aria-label="Volume of the theme music"
+              min={0.05}
+              max={1}
+              step={0.01}
+              value={musicVolume}
+              disabled={!music}
+              onChange={(e) => ambience.configure({ musicVolume: Number(e.target.value) })}
+              className="min-w-0 flex-1 accent-[var(--gold)]"
+            />
+          </label>
           <p className="text-[13px] text-muted-foreground">
-            {on && waiting
+            {(on || music) && waiting
               ? "Your browser starts the sound after your first click on the page."
-              : "It gets quieter while someone reads, and costs no credits."}
+              : "Both get quieter while someone reads, and cost no credits. Press someone's face to hear or change their melody."}
           </p>
         </div>
       )}

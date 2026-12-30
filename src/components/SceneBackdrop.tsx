@@ -1,9 +1,13 @@
-import { memo } from "react";
+import { memo, useId } from "react";
 import type { Light, Place, Scene, Weather } from "@/lib/scene";
 
 const W = 1280;
 const H = 260;
 const GROUND = 240;
+/** For a whole screen: more sky above, some ground below for the subtitles, and a little closer by. */
+const TALL = -250;
+const LOW = 330;
+const boxOf = (tall: boolean) => (tall ? `124 ${TALL} 1031 ${LOW - TALL}` : `0 0 ${W} ${H}`);
 
 /** The same "random" numbers every time, so a place always looks the same. */
 function dice(seed: number) {
@@ -239,24 +243,98 @@ function under(weather: Weather, light: Light): Sky {
     evening: ["#2c2b35", "#6f5650"],
     night: ["#111722", "#33414f"],
   };
+  const stormy: Record<Light, [string, string]> = {
+    morning: ["#3d464c", "#7f8584"],
+    day: ["#3a444c", "#7a858a"],
+    evening: ["#1d1c25", "#4f4044"],
+    night: ["#0a0e16", "#232e3a"],
+  };
+  const [top, low] = (weather === "storm" ? stormy : grey)[light];
   return {
     ...sky,
-    top: grey[light][0],
-    low: grey[light][1],
+    top,
+    low,
     orb: { ...sky.orb, r: 0 },
     windows: Math.max(0.5, sky.windows),
   };
 }
 
-function View({ place, sky }: { place: Exclude<Place, "indoors">; sky: Sky }) {
+/** Stars that twinkle, a few at a time. */
+const stars = (() => {
+  const roll = dice(77);
+  return Array.from({ length: 110 }, (_, i) => ({
+    x: roll(0, W),
+    y: roll(TALL, 150),
+    r: roll(0.5, 1.5),
+    group: i % 3,
+  }));
+})();
+
+/** A few birds that cross the sky by day. */
+const FLOCK = [
+  [0, 0, 1],
+  [26, 12, 0.8],
+  [44, -7, 0.9],
+  [78, 9, 0.7],
+]
+  .map(([x, y, s]) => `M${x} ${y}q${5 * s} ${-6 * s} ${10 * s} 0q${5 * s} ${-6 * s} ${10 * s} 0`)
+  .join("");
+
+function View({
+  place,
+  light,
+  sky,
+  top,
+  fill,
+}: {
+  place: Exclude<Place, "indoors">;
+  light: Light;
+  sky: Sky;
+  /** Where the sky starts. */
+  top: number;
+  fill: string;
+}) {
   const { far, near, lights, lines } = layersOf(place);
+  // With a whole screen of sky, the sun or moon stands higher.
+  const y = sky.orb.y + top * (light === "night" ? 0.5 : light === "day" ? 0.6 : 0.1);
+  const open = sky.orb.r > 0;
   return (
     <>
-      <rect width={W} height={H} fill="url(#scene-sky)" />
-      <circle cx={sky.orb.x} cy={sky.orb.y} r={sky.orb.r} fill={sky.orb.color} />
+      <rect y={top} width={W} height={H - top} fill={fill} />
+      {open && light === "night" && (
+        <g fill="#e9ecf2">
+          {[0, 1, 2].map((group) => (
+            <g key={group} className="scene-stars" style={{ animationDelay: `${group * -2.3}s` }}>
+              {stars
+                .filter((s) => s.group === group && s.y > top)
+                .map((s) => (
+                  <circle key={s.x} cx={s.x} cy={s.y} r={s.r} />
+                ))}
+            </g>
+          ))}
+        </g>
+      )}
+      {open && (
+        <>
+          <circle cx={sky.orb.x} cy={y} r={sky.orb.r * 2.4} fill={sky.orb.color} opacity="0.12" />
+          <circle cx={sky.orb.x} cy={y} r={sky.orb.r} fill={sky.orb.color} />
+        </>
+      )}
+      {open && (light === "morning" || light === "day") && (
+        <g className="scene-birds">
+          <path
+            d={FLOCK}
+            transform={`translate(0 ${72 + top * 0.35})`}
+            stroke={sky.near}
+            strokeWidth="1.8"
+            fill="none"
+          />
+        </g>
+      )}
       <path d={far} fill={sky.far} />
       {lines && <path d={lines} stroke={sky.near} strokeWidth="2.5" fill="none" />}
       <path d={near} fill={sky.near} />
+      {top < 0 && <rect y={H - 1} width={W} height={LOW - H + 1} fill={sky.near} />}
       <g fill="#f3c264" opacity={sky.windows}>
         {lights.map(([x, y]) => (
           <rect key={`${x}-${y}`} x={x} y={y} width="7" height="11" />
@@ -266,44 +344,106 @@ function View({ place, sky }: { place: Exclude<Place, "indoors">; sky: Sky }) {
   );
 }
 
-const drops = Array.from({ length: 80 }, (_, i) => [(i * 97) % (W + 10), (i * 53) % 220]);
+/** How far everything falls before it starts again, without a visible seam. */
+const FALL = 260;
+const drops = Array.from({ length: 90 }, (_, i) => [(i * 97) % (W + 100), (i * 53) % FALL]);
 
-function Falling({ weather }: { weather: Weather }) {
+/** Copies of what falls, below each other, from above the top of the view down to the ground. */
+function copies(top: number): number[] {
+  const found = [];
+  for (let y = top - FALL; y < (top < 0 ? LOW : H); y += FALL) found.push(y);
+  return found;
+}
+
+/** One curtain of rain. It moves 70 to the left while it falls once, along its own slant. */
+function Rain({ top, className, long, opacity }: { top: number; className: string; long: number; opacity: number }) {
+  return (
+    <path
+      className={className}
+      d={copies(top)
+        .flatMap((from) =>
+          drops.map(([x, y]) => {
+            // Every copy continues the slant of the one above it.
+            const at = (((x - (70 / FALL) * (from - top)) % (W + 100)) + W + 100) % (W + 100);
+            return `M${at.toFixed(1)} ${from + y}l${(-0.27 * long).toFixed(1)} ${long}`;
+          }),
+        )
+        .join("")}
+      stroke="#b7c5cf"
+      strokeWidth="1.2"
+      opacity={opacity}
+    />
+  );
+}
+
+function Snow({ top, className, size }: { top: number; className: string; size: number }) {
+  return (
+    <g className={className} fill="#f2f4f5" opacity="0.8">
+      {copies(top).flatMap((from) =>
+        drops.map(([x, y], i) => (
+          <circle key={`${from}-${x}`} cx={x} cy={from + y} r={size * (1.2 + (i % 3) * 0.6)} />
+        )),
+      )}
+    </g>
+  );
+}
+
+function Falling({ weather, top = 0 }: { weather: Weather; top?: number }) {
+  const fog = useId();
+  const wet = weather === "rain" || weather === "storm";
   return (
     <>
-      {weather === "rain" && (
-        <path
-          d={drops.map(([x, y]) => `M${x} ${y}l-7 26`).join("")}
-          stroke="#b7c5cf"
-          strokeWidth="1.2"
-          opacity="0.55"
-        />
+      {wet && (
+        <>
+          <Rain top={top} className="scene-rain-far" long={17} opacity={0.28} />
+          <Rain top={top} className="scene-rain" long={weather === "storm" ? 38 : 27} opacity={0.5} />
+        </>
+      )}
+      {weather === "storm" && (
+        <rect y={top} width={W} height={LOW - top} fill="#dfe8f5" className="scene-lightning" />
       )}
       {weather === "snow" && (
-        <g fill="#f2f4f5" opacity="0.8">
-          {drops.map(([x, y], i) => (
-            <circle key={x} cx={x} cy={y} r={1.4 + (i % 3) * 0.7} />
-          ))}
-        </g>
+        <>
+          <Snow top={top} className="scene-snow-far" size={0.7} />
+          <Snow top={top} className="scene-snow" size={1.1} />
+        </>
       )}
       {weather === "fog" && (
-        <path d={`M0 120h${W}v34H0ZM0 172h${W}v40H0Z`} fill="#c9ced0" opacity="0.25" />
+        <>
+          <defs>
+            <radialGradient id={fog}>
+              <stop offset="0" stopColor="#c9ced0" stopOpacity="0.55" />
+              <stop offset="1" stopColor="#c9ced0" stopOpacity="0" />
+            </radialGradient>
+          </defs>
+          <g className="scene-fog" fill={`url(#${fog})`}>
+            <ellipse cx="180" cy="190" rx="520" ry="80" />
+            <ellipse cx="860" cy="150" rx="560" ry="70" />
+            <ellipse cx="1300" cy="205" rx="460" ry="75" />
+          </g>
+          <g className="scene-fog-far" fill={`url(#${fog})`}>
+            <ellipse cx="480" cy="110" rx="600" ry="70" />
+            <ellipse cx="1080" cy="215" rx="520" ry="60" />
+          </g>
+        </>
       )}
     </>
   );
 }
 
+const PLACED = {
+  preserveAspectRatio: "xMidYMax slice",
+  "aria-hidden": true,
+  className: "absolute inset-0 h-full w-full",
+} as const;
+
 /** Only the rain, snow or fog, to lay over a painted view. */
-export function SceneWeather({ weather }: { weather: Weather }) {
+export function SceneWeather({ weather, tall = false }: { weather: Weather; tall?: boolean }) {
   if (weather === "clear") return null;
+  const top = tall ? TALL : 0;
   return (
-    <svg
-      viewBox={`0 0 ${W} ${H}`}
-      preserveAspectRatio="xMidYMax slice"
-      aria-hidden="true"
-      className="absolute inset-0 h-full w-full"
-    >
-      <Falling weather={weather} />
+    <svg viewBox={boxOf(tall)} {...PLACED}>
+      <Falling weather={weather} top={top} />
     </svg>
   );
 }
@@ -314,72 +454,85 @@ export const SceneBackdrop = memo(function SceneBackdrop({
   light,
   weather,
   modern,
-}: Pick<Scene, "place" | "light" | "weather" | "modern">) {
+  tall = false,
+}: Pick<Scene, "place" | "light" | "weather" | "modern"> & {
+  /** For a whole screen instead of a band above the story. */
+  tall?: boolean;
+}) {
+  // The same view can be on the page twice.
+  const id = useId();
   const sky = under(weather, light);
   const inside = place === "indoors";
+  const top = tall ? TALL : 0;
+  // Windows and curtains reach up to here.
+  const lintel = tall ? -170 : -10;
   return (
-    <svg
-      viewBox={`0 0 ${W} ${H}`}
-      preserveAspectRatio="xMidYMax slice"
-      aria-hidden="true"
-      className="absolute inset-0 h-full w-full"
-    >
+    <svg viewBox={boxOf(tall)} {...PLACED}>
       <defs>
-        <linearGradient id="scene-sky" x1="0" x2="0" y1="0" y2="1">
+        <linearGradient id={`${id}sky`} x1="0" x2="0" y1="0" y2="1">
           <stop offset="0" stopColor={sky.top} />
           <stop offset="1" stopColor={sky.low} />
         </linearGradient>
-        <linearGradient id="scene-fade" x1="0" x2="0" y1="0" y2="1">
+        <linearGradient id={`${id}fade`} x1="0" x2="0" y1="0" y2="1">
           <stop offset="0.72" stopColor="var(--background)" stopOpacity="0" />
           <stop offset="1" stopColor="var(--background)" />
         </linearGradient>
-        <radialGradient id="scene-lamp">
+        <radialGradient id={`${id}lamp`}>
           <stop offset="0" stopColor="#f0b050" stopOpacity="0.55" />
           <stop offset="1" stopColor="#f0b050" stopOpacity="0" />
         </radialGradient>
-        <clipPath id="scene-panes">
-          <path d="M470 -10h100v200h-100ZM590 -10h100v200h-100ZM710 -10h100v200h-100Z" />
+        <clipPath id={`${id}panes`}>
+          <path d={[470, 590, 710].map((x) => `M${x} ${lintel}h100V190h-100Z`).join("")} />
         </clipPath>
       </defs>
 
       {inside ? (
         <>
-          <rect width={W} height={H} fill="#1d1511" />
-          <g clipPath="url(#scene-panes)">
-            <View place={modern ? "city" : "town"} sky={sky} />
+          <rect y={top} width={W} height={LOW - top} fill="#1d1511" />
+          {tall && <path d={`M0 ${H - 10}h${W}v${LOW}H0Z`} fill="#130d0a" />}
+          <g clipPath={`url(#${id}panes)`}>
+            <View
+              place={modern ? "city" : "town"}
+              light={light}
+              sky={sky}
+              top={lintel}
+              fill={`url(#${id}sky)`}
+            />
+            {weather !== "clear" && <Falling weather={weather} top={lintel} />}
           </g>
           <path
-            d="M458 -10v206h364v-206M580 -10v200M700 -10v200M458 92h364"
+            d={`M458 ${lintel}v${196 - lintel}h364v${lintel - 196}M580 ${lintel}v${190 - lintel}M700 ${lintel}v${190 - lintel}M458 92h364${tall ? `M452 ${lintel}h376M458 -40h364` : ""}`}
             stroke="#3b2a1e"
             strokeWidth="12"
             fill="none"
           />
           <path d="M440 190h400v14h-400Z" fill="#4a3525" />
           <path
-            d="M390 -10h62c6 80 -4 150 -30 214h-46c14 -70 18 -140 14 -214ZM890 -10h-62c-6 80 4 150 30 214h46c-14 -70 -18 -140 -14 -214Z"
+            d={`M390 ${lintel}h62c6 ${0.37 * (214 - lintel)} -4 ${0.7 * (214 - lintel)} -30 ${214 - lintel}h-46c14 ${-0.33 * (214 - lintel)} 18 ${-0.65 * (214 - lintel)} 14 ${lintel - 214}ZM890 ${lintel}h-62c-6 ${0.37 * (214 - lintel)} 4 ${0.7 * (214 - lintel)} 30 ${214 - lintel}h46c-14 ${-0.33 * (214 - lintel)} -18 ${-0.65 * (214 - lintel)} -14 ${lintel - 214}Z${tall ? `M370 ${lintel - 16}h540v14h-540Z` : ""}`}
             fill="#4a1f22"
           />
-          <path d="M60 96h210v8H60ZM60 166h210v8H60Z" fill="#3b2a1e" />
-          <path
-            d="M72 96v-40h12v40ZM88 96v-48h16v48ZM108 96v-36h10v36ZM124 96v-44h14v44ZM196 96v-46h12v46ZM212 96v-38h16v38ZM80 166v-42h14v42ZM98 166v-36h10v36ZM170 166v-46h16v46ZM190 166v-38h12v38ZM206 166v-44h14v44Z"
-            fill="#5c4230"
-          />
-          <circle cx="1080" cy="120" r="190" fill="url(#scene-lamp)" />
+          {[...(tall ? [-140, -70] : []), 0].map((up) => (
+            <g key={up} transform={`translate(0 ${up})`}>
+              <path d={up ? "M60 96h210v8H60Z" : "M60 96h210v8H60ZM60 166h210v8H60Z"} fill="#3b2a1e" />
+              <path
+                d={`M72 96v-40h12v40ZM88 96v-48h16v48ZM108 96v-36h10v36ZM124 96v-44h14v44ZM196 96v-46h12v46ZM212 96v-38h16v38Z${up ? "" : "M80 166v-42h14v42ZM98 166v-36h10v36ZM170 166v-46h16v46ZM190 166v-38h12v38ZM206 166v-44h14v44Z"}`}
+                fill="#5c4230"
+              />
+            </g>
+          ))}
+          <circle cx="1080" cy="120" r={tall ? 300 : 190} fill={`url(#${id}lamp)`} />
           <path
             d="M1052 96h56l16 38h-88ZM1076 134h8v52h-8ZM1056 186h48v8h-48ZM980 194h200v12H980Z"
             fill="#c8923a"
           />
         </>
       ) : (
-        <View place={place} sky={sky} />
+        <>
+          <View place={place} light={light} sky={sky} top={top} fill={`url(#${id}sky)`} />
+          {weather !== "clear" && <Falling weather={weather} top={top} />}
+        </>
       )}
-
-      {weather !== "clear" && (
-        <g clipPath={inside ? "url(#scene-panes)" : undefined}>
-          <Falling weather={weather} />
-        </g>
-      )}
-      <rect width={W} height={H} fill="url(#scene-fade)" />
+      {!tall && <rect width={W} height={H} fill={`url(#${id}fade)`} />}
     </svg>
   );
 });

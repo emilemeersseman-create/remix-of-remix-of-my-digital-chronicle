@@ -4,6 +4,7 @@ import type { Scene } from "./scene";
 export type Layer =
   | "rain"
   | "rainOnWindow"
+  | "thunder"
   | "wind"
   | "waves"
   | "lapping"
@@ -16,6 +17,8 @@ export type Layer =
   | "bell"
   | "leaves"
   | "birds"
+  | "gulls"
+  | "owl"
   | "crickets"
   | "fire"
   | "clock"
@@ -64,12 +67,16 @@ export function soundscapeOf(scene: Heard): Soundscape {
 function soundsOfPlace(scene: Heard): Soundscape {
   const { where, place, light, weather, modern } = scene;
   const dark = light === "night" || light === "evening";
-  const wet = weather === "rain";
+  const storm = weather === "storm";
+  const wet = weather === "rain" || storm;
+  // Birds and night animals keep quiet in the rain and the snow.
+  const calm = weather === "clear" || weather === "fog";
   const s: Soundscape = {};
 
   if (TRAIN.test(where) && !/station/i.test(where)) {
     s.train = 0.8;
     if (wet) s.rainOnWindow = 0.6;
+    if (storm) s.thunder = 0.4;
     return s;
   }
   if (place === "indoors") {
@@ -79,6 +86,7 @@ function soundsOfPlace(scene: Heard): Soundscape {
       s[modern ? "clubBeat" : "slowMusic"] = modern ? 0.8 : 0.6;
       s.voices = 0.45;
       s.clinks = 0.4;
+      if (storm) s.thunder = 0.3;
       return s;
     }
     if (COMPANY.test(where)) {
@@ -90,13 +98,20 @@ function soundsOfPlace(scene: Heard): Soundscape {
       if (!modern) s.fire = 0.75;
       if (BOOKS.test(where)) s.pages = 0.6;
       if (modern) s.traffic = 0.18;
+      if (calm && light === "morning") s.birds = 0.18;
     }
     if (wet) s.rainOnWindow = 0.9;
+    if (storm) s.thunder = 0.5;
     if (weather === "snow") s.wind = 0.3;
     return s;
   }
 
   if (wet) s.rain = 0.85;
+  if (storm) {
+    s.rain = 1;
+    s.thunder = 0.8;
+    s.wind = 0.4;
+  }
   if (weather === "snow") s.wind = 0.6;
   switch (place) {
     case "harbour":
@@ -104,31 +119,41 @@ function soundsOfPlace(scene: Heard): Soundscape {
       s.creaks = 0.5;
       s.wind = Math.max(s.wind ?? 0, 0.2);
       s.foghorn = weather === "fog" ? 0.6 : dark ? 0.3 : 0.15;
+      if (calm && !dark) s.gulls = 0.4;
       break;
     case "sea":
       s.waves = 0.9;
       s.wind = Math.max(s.wind ?? 0, 0.3);
       if (SHIP.test(where)) s.creaks = 0.6;
       if (weather === "fog") s.foghorn = 0.5;
+      if (calm && !dark) s.gulls = 0.3;
       break;
     case "city":
       s.traffic = dark ? 0.45 : 0.65;
       s.voices = dark ? 0.1 : 0.22;
       s.steps = 0.3;
+      if (calm && light === "morning") s.birds = 0.3;
       break;
     case "town":
       s.voices = dark ? 0.12 : 0.35;
       s.steps = 0.45;
       s.bell = 0.35;
       s.wind = Math.max(s.wind ?? 0, 0.12);
+      if (calm && light === "morning") s.birds = 0.45;
+      if (calm && light === "night") s.crickets = 0.15;
       break;
     case "country":
     case "forest":
       s.leaves = place === "forest" ? 0.7 : 0.4;
-      if (weather === "clear" || weather === "fog") s[dark ? "crickets" : "birds"] = dark ? 0.35 : 0.5;
+      if (calm) {
+        if (dark) s.crickets = 0.35;
+        // The birds are loudest in the morning.
+        else s.birds = light === "morning" ? 0.75 : 0.4;
+        if (light === "night") s.owl = place === "forest" ? 0.5 : 0.3;
+      }
       break;
     case "mountains":
-      s.wind = 0.7;
+      s.wind = storm ? 0.9 : 0.7;
       break;
     case "desert":
       s.wind = 0.5;

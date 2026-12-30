@@ -182,6 +182,15 @@ const LAYERS: Record<Layer, (t: Tools) => Playing["plan"]> = {
     }
     return nothing;
   },
+  thunder(t) {
+    // Far away: a dull blow that rolls on and dies out.
+    return nowAndThen(t.random, 0.045, (at) => {
+      const side = t.random() * 1.2 - 0.6;
+      const rolls = 3 + Math.floor(t.random() * 4);
+      for (let i = 0, when = at; i < rolls; i++, when += 0.35 + t.random() * 0.8)
+        rumble(t, when, 90 + t.random() * 110, 0.12 + t.random() * 0.4, 1.8 + t.random() * 1.8, 0.7 / (1 + i * 0.45), side + i * 0.08);
+    });
+  },
   waves(t) {
     const { ctx, out } = t;
     noise(t, "brown", filter(ctx, "lowpass", 320, 0.3, gain(ctx, 0.22, out)));
@@ -321,6 +330,33 @@ const LAYERS: Record<Layer, (t: Tools) => Playing["plan"]> = {
         tone(t, at + i * 0.17, pitch, pitch * up, 0.025, 0.08, loud, side);
     });
   },
+  gulls(t) {
+    return nowAndThen(t.random, 0.06, (at) => {
+      const side = t.random() * 1.6 - 0.8;
+      const pitch = 980 + t.random() * 320;
+      const count = 2 + Math.floor(t.random() * 4);
+      for (let i = 0; i < count; i++) {
+        const when = at + i * 0.42;
+        const loud = 0.01 * (1 - i / (count + 2));
+        tone(t, when, pitch * 1.12, pitch * 0.82, 0.05, 0.26, loud, side);
+        tone(t, when, pitch * 2.24, pitch * 1.64, 0.05, 0.2, loud * 0.35, side);
+      }
+    });
+  },
+  owl(t) {
+    return nowAndThen(t.random, 0.035, (at) => {
+      const side = t.random() * 1.4 - 0.7;
+      const pitch = 350 + t.random() * 60;
+      // Hoo … hu-hu-hooo.
+      for (const [when, long] of [
+        [0, 0.5],
+        [1.5, 0.12],
+        [1.75, 0.12],
+        [2.05, 0.75],
+      ])
+        tone(t, at + when, pitch, pitch * 0.94, 0.07, long, 0.02, side);
+    });
+  },
   crickets(t) {
     const pairs = [
       { every: 0.92, pitch: 4150, side: -0.6 },
@@ -449,6 +485,14 @@ function note(t: Tools, at: number, pitch: number, type: OscillatorType, attack:
   o.stop(at + attack + decay + 0.05);
 }
 
+/** A low roll of noise, as of thunder. */
+function rumble(t: Tools, at: number, frequency: number, attack: number, decay: number, loud: number, side: number) {
+  const source = t.ctx.createBufferSource();
+  source.buffer = noiseOf(t.ctx).brown;
+  source.connect(filter(t.ctx, "lowpass", frequency, 0.4, envelope(t, at, attack, decay, loud, side)));
+  source.start(at, t.random() * (SECONDS - attack - decay - 0.1), attack + decay + 0.05);
+}
+
 /** A longer, softer rush of noise. */
 function puffLong(t: Tools, at: number, frequency: number, attack: number, decay: number, loud: number, side: number) {
   puff(t, at, "bandpass", frequency, 0.6, attack, decay, loud, side);
@@ -466,6 +510,9 @@ const LEVELS: Partial<Record<Layer, number>> = {
   bell: 1.6,
   leaves: 2.8,
   birds: 2.6,
+  thunder: 0.5,
+  gulls: 2.4,
+  owl: 1.8,
   crickets: 1.8,
   clock: 3,
   pages: 3,

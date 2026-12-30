@@ -75,7 +75,7 @@ export interface ChatMessage {
   place?: string;
   /** On a reply: who witnessed the scene. Missing when unknown, as in replies from before this was kept. */
   present?: string[];
-  /** On a reply: the player's own picture that came with it, see `picture-box.ts`. */
+  /** On a reply: one of the player's own pictures that came with it, see `picture-box.ts`. */
   shown?: ShownPicture;
   /** The scene pace it was written at, when that was not the normal one. */
   pace?: ScenePace;
@@ -92,8 +92,9 @@ export interface BoxPicture {
   again?: boolean;
 }
 
-/** A picture from the box that came with a reply. */
+/** One of the player's own pictures that came with a reply. */
 export interface ShownPicture {
+  /** Of a picture in the box, or the key of one the player sent in the story. */
   id: string;
   /** The character who gave, showed or sent it. */
   by?: string;
@@ -124,6 +125,14 @@ export interface Tie {
   kind: TieKind;
   /** In a few words, such as "sister" or "owes him 200 guilders". */
   what: string;
+}
+
+/** What the player chose about someone's theme music. */
+export interface ThemeChoice {
+  /** Missing means that the app decides who matters. */
+  play?: "always" | "never";
+  /** How many times the player asked for another melody. */
+  turn?: number;
 }
 
 /** Everything remembered about one character. The app never deletes a card. */
@@ -315,6 +324,8 @@ export interface Campaign {
   narrator?: CharacterNarrator;
   /** The voice the player chose for someone, by lower-case name. */
   voices?: Record<string, string>;
+  /** Theme music, by lower-case name. Never sent to the AI. */
+  themes?: Record<string, ThemeChoice>;
   /** Painted views of places, by a short form of their name. */
   places?: Record<string, PaintedPlace>;
   /** True to show the drawn backdrop although there is a painted one. */

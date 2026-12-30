@@ -4,6 +4,7 @@ import { BigPicture } from "@/components/BigPicture";
 import { Face } from "@/components/Face";
 import { MoodPictures } from "@/components/MoodPictures";
 import { PictureCropper } from "@/components/PictureCropper";
+import { ThemeSettings } from "@/components/ThemeMusic";
 import { VoiceSelect } from "@/components/VoiceSelect";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -138,6 +139,7 @@ export function PortraitDialog({ campaign, name, onChange, onClose }: Props) {
           value={campaign.voices?.[key]}
           onChoose={(voice, gender) => onChange((c) => withVoice(c, key, voice, gender))}
         />
+        <ThemeSettings campaign={campaign} name={name} onChange={onChange} />
         <DialogDescription>
           Your own picture is free, and you can also paste one here. A painted portrait looks like a
           photograph, follows this person's card and costs about as much as two messages.

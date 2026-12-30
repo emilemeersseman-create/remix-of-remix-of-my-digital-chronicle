@@ -1,9 +1,9 @@
 import { BigPicture } from "@/components/BigPicture";
-import { usePainting } from "@/lib/album";
-import type { BoxPicture } from "@/lib/types";
+import { useOwnPicture } from "@/lib/own-picture";
+import type { OwnPicture } from "@/lib/picture-box";
 
 interface Props {
-  picture: BoxPicture;
+  picture: OwnPicture;
   /** The character who gave, showed or sent it. */
   by?: string;
   /** Missing while it can't be taken out. */
@@ -12,7 +12,7 @@ interface Props {
 
 /** One of the player's own pictures, shown with the reply where it fits. */
 export function ShownPicture({ picture, by, onHide }: Props) {
-  const url = usePainting(picture);
+  const url = useOwnPicture(picture);
   if (url === undefined) return null;
   return (
     <figure className="mt-4 w-fit max-w-full">
@@ -22,8 +22,8 @@ export function ShownPicture({ picture, by, onHide }: Props) {
         </BigPicture>
       ) : (
         <p className="text-xs text-muted-foreground">
-          One of your pictures belongs here, but it is not in this browser. If you had backups on, turn on the same
-          folder under Backup and reload the page.
+          One of your pictures belongs here, but it could not be opened in this browser. Turn on your backup folder
+          under Backup and reload the page.
         </p>
       )}
       <figcaption className="mt-1.5 flex flex-wrap items-baseline gap-x-4 text-[13px] text-muted-foreground">
@@ -32,7 +32,7 @@ export function ShownPicture({ picture, by, onHide }: Props) {
           <button
             type="button"
             onClick={onHide}
-            title="Take it out of this reply. It stays under My pictures and can come later"
+            title="Take it out of this reply. It can come again later"
             className="hover:text-gold hover:underline"
           >
             Doesn't fit here

@@ -1,9 +1,12 @@
 import { useMemo, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
+import { Maximize } from "lucide-react";
 import { BigPicture } from "@/components/BigPicture";
 import { SceneBackdrop, SceneWeather } from "@/components/SceneBackdrop";
 import { SoundOfPlace } from "@/components/SoundMenu";
+import { ThemeMusic } from "@/components/ThemeMusic";
 import { whyFailed } from "@/lib/ai-errors";
+import { fillScreen } from "@/lib/film";
 import { bandOf, lightFilter, paintedPlace, placeForPainter, withPlace } from "@/lib/places";
 import { paintPlace } from "@/lib/portrait.functions";
 import { sceneOf } from "@/lib/scene";
@@ -16,10 +19,13 @@ const BUTTON =
 export function SceneBanner({
   campaign,
   onChange,
+  onFilm,
   children,
 }: {
   campaign: Campaign;
   onChange: (change: (c: Campaign) => Campaign) => void;
+  /** Show the story full screen, as a film. */
+  onFilm: () => void;
   children?: React.ReactNode;
 }) {
   const { setup, world, messages } = campaign;
@@ -73,6 +79,7 @@ export function SceneBanner({
         />
       )}
       <SoundOfPlace scene={scene} />
+      <ThemeMusic key={campaign.id} campaign={campaign} />
       <div className="absolute right-3 top-3 flex flex-wrap justify-end gap-2 sm:right-5">
         {error && (
           <p role="alert" className="rounded bg-background/90 px-3 py-1.5 text-[13px] text-destructive">
@@ -97,6 +104,20 @@ export function SceneBanner({
             title="A lifelike view of this place, kept for when you return. Costs about as much as two or three messages"
           >
             {painting ? "Painting…" : painted ? "Paint again" : "Paint this place"}
+          </button>
+        )}
+        {messages.length > 0 && (
+          <button
+            type="button"
+            className={`${BUTTON} px-2`}
+            onClick={() => {
+              fillScreen();
+              onFilm();
+            }}
+            aria-label="Full-screen story"
+            title="Full-screen story: only the picture, the voice and subtitles"
+          >
+            <Maximize className="size-4" />
           </button>
         )}
       </div>

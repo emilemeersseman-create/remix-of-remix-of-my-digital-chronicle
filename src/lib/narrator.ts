@@ -48,6 +48,8 @@ interface NarratorState extends NarratorSettings {
   speakingId: string | null;
   /** The character who is speaking now, or null while the narrator reads. */
   speaker: string | null;
+  /** The passage that is heard now, for subtitles. */
+  saying: string | null;
   /** The feeling in what is heard now, for the face of whoever speaks. */
   feeling: FaceMood | null;
   error: { id: string; text: string } | null;
@@ -71,6 +73,7 @@ const SERVER_STATE: NarratorState = {
   ...DEFAULTS,
   speakingId: null,
   speaker: null,
+  saying: null,
   feeling: null,
   error: null,
   voices: [],
@@ -115,6 +118,10 @@ const listeners = new Set<() => void>();
 // What is heard right now, for the moving mouth. Read many times a second, so not part of the state.
 let soundSince: number | null = null;
 let word: Word | null = null;
+/** The letter of the passage that was heard last, and when. */
+let reached: { letter: number; at: number } | null = null;
+/** Letters per second at the normal speed, about, for voices that don't say where they are. */
+const LETTERS = 14.5;
 /** The player's own voices, when their program is running. */
 let ownVoices: OwnVoice[] = [];
 /** What an own voice is saying, and the next part, asked for in advance. */
@@ -131,6 +138,7 @@ function silence() {
   ownSpeaking = false;
   soundSince = null;
   word = null;
+  reached = null;
 }
 
 function set(patch: Partial<NarratorState>) {
@@ -218,8 +226,10 @@ function speak(
   const lost = new Set<SpeechSynthesisVoice>();
   const voiceFor = (part: Part) => part.voices.find((v) => !lost.has(v)) ?? part.voices[0];
 
-  const showSpeaker = ({ speaker, feeling }: Part) => {
-    if (state.speaker !== speaker || state.feeling !== feeling) set({ speaker, feeling });
+  const showSpeaker = ({ speaker, feeling, text }: Part) => {
+    reached = { letter: 0, at: performance.now() };
+    if (state.speaker !== speaker || state.feeling !== feeling || state.saying !== text)
+      set({ speaker, feeling, saying: text });
   };
 
   const begin = () => {
@@ -274,7 +284,7 @@ function speak(
       if (left.length > 0) return true;
       clearTimeout(watch);
       queue = [];
-      set({ speakingId: null, speaker: null, feeling: null });
+      set({ speakingId: null, speaker: null, saying: null, feeling: null });
       return false;
     };
 
@@ -332,6 +342,7 @@ function speak(
         if (letters) {
           word = { at: performance.now(), letters };
           heard = event.charIndex;
+          reached = { letter: heard, at: performance.now() };
         }
       };
       utterance.onend = () => {
@@ -359,7 +370,7 @@ export const narrator = {
     silence();
     hushOwn();
     if (supported()) window.speechSynthesis.cancel();
-    if (state.speakingId) set({ speakingId: null, speaker: null, feeling: null });
+    if (state.speakingId) set({ speakingId: null, speaker: null, saying: null, feeling: null });
   },
 
   async play(id: string, markdown: string, speakers: Speaker[] = []) {
@@ -468,6 +479,10 @@ export const narrator = {
     if (ownSpeaking) return ownLoudness();
     return mouthOpening(performance.now(), soundSince, word, state.rate);
   },
+
+  /** Which letter of `saying` is heard at this moment, about. Null between two passages. */
+  letter: (): number | null =>
+    reached && reached.letter + ((performance.now() - reached.at) / 1000) * LETTERS * state.rate,
 
   /** Read a newly written message, if the player has automatic reading on. */
   autoRead(id: string, markdown: string, speakers?: Speaker[]) {

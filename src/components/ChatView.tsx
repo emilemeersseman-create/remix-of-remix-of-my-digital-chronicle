@@ -20,7 +20,7 @@ import { begin } from "@/lib/ready-made";
 import { readReply, withSpeakers } from "@/lib/speakers";
 import { presentNow, withWitnesses } from "@/lib/witnesses";
 import { storage } from "@/lib/storage";
-import { shownIn, splitPicture, waitingPictures, withoutShown } from "@/lib/picture-box";
+import { shownIn, type OwnPicture, offeredPictures, ownPictures, readPicture, withoutShown } from "@/lib/picture-box";
 import { keptPace, type ScenePace } from "@/lib/scene-pace";
 import { splitStatus } from "@/lib/status";
 import { PaceToggle, ScenePaceSlider, usePaceShown } from "@/components/ScenePaceSlider";
@@ -32,12 +32,13 @@ import { messageAnchor } from "@/components/WorldBook";
 import { ReadAloud } from "@/components/ReadAloud";
 import { SuggestedActions } from "@/components/SuggestedActions";
 import { BranchButton, type Branching } from "@/components/BranchButton";
+import { FilmMode } from "@/components/FilmMode";
 import { SceneStrip } from "@/components/SceneStrip";
 import { StatusList } from "@/components/StatusList";
 import { TurnActions } from "@/components/TurnActions";
 import { PictureAttachment, PictureView } from "@/components/PictureAttachment";
 import { Button } from "@/components/ui/button";
-import { pictureKey, type BoxPicture, type Campaign, type ChatMessage, type Painting, type Picture, type Speaker } from "@/lib/types";
+import { pictureKey, type Campaign, type ChatMessage, type Painting, type Picture, type Speaker } from "@/lib/types";
 
 interface Props {
   campaign: Campaign;
@@ -52,6 +53,10 @@ interface Props {
   /** Words from the panel to put in the text box. */
   offered: string | null;
   onOfferTaken: () => void;
+  /** Show the story full screen. */
+  film: boolean;
+  /** The player left the full screen, perhaps with words that were not sent yet. */
+  onFilmEnd: (typed: string) => void;
 }
 
 /** The server accepts this many pictures per action; any others arrive as descriptions. */
@@ -59,7 +64,7 @@ const MAX_IMAGES = 6;
 const PICTURE_MISSED =
   "The Chronicler could not fully read your picture, so it may be missing from this reply or from later ones. It will be tried again on your next action.";
 
-export function ChatView({ campaign, onUpdate, onChange, busy: loading, onBusy, onBranch, offered, onOfferTaken }: Props) {
+export function ChatView({ campaign, onUpdate, onChange, busy: loading, onBusy, onBranch, offered, onOfferTaken, film, onFilmEnd }: Props) {
   const [input, setInput] = useState("");
   const [pictures, setPictures] = useState<Picture[]>([]);
   const [adding, setAdding] = useState(false);
@@ -210,7 +215,7 @@ export function ChatView({ campaign, onUpdate, onChange, busy: loading, onBusy, 
       const sent = promptMessages(working);
       const firstSent = working.messages.length - sent.length;
 
-      const waiting = waitingPictures(working);
+      const offers = offeredPictures(working);
       const { narration } = await withRetry(() =>
         runTurn({
           data: {
@@ -223,7 +228,7 @@ export function ChatView({ campaign, onUpdate, onChange, busy: loading, onBusy, 
             scenePace,
             userMessage: isOpener ? openingAction(working, begin, seen.shown) : contentForAI(sent[sent.length - 1]),
             images: seen.images,
-            boxNotes: waiting.map((p) => p.note),
+            boxNotes: offers.map((p) => p.note),
             pictureNotes: earlierPictureNotes(working.messages, firstSent, working.setup.pictures),
             rulings: (working.rulings ?? []).map((r) => r.text),
             corrections: correctionsSince(working, firstSent),
@@ -232,7 +237,7 @@ export function ChatView({ campaign, onUpdate, onChange, busy: loading, onBusy, 
       );
       if (!narration.trim()) throw new Error("The Chronicler sent back an empty reply. Please try again.");
 
-      const { content: told, shown } = splitPicture(narration, waiting);
+      const { content: told, shown } = readPicture(narration, offers, working.messages.at(-1)?.content);
       const aiMsg: ChatMessage = {
         id: crypto.randomUUID(),
         role: "assistant",
@@ -399,6 +404,10 @@ export function ChatView({ campaign, onUpdate, onChange, busy: loading, onBusy, 
     }
   };
 
+  const own = useMemo(
+    () => ownPictures({ box: campaign.box, messages: campaign.messages, setup: campaign.setup }),
+    [campaign.box, campaign.messages, campaign.setup],
+  );
   const painted = useMemo(() => newestByMessage(campaign.paintings), [campaign.paintings]);
 
   /** Take a picture from the box out of a reply. Not while the Chronicler writes, which would bring it back. */
@@ -441,6 +450,16 @@ export function ChatView({ campaign, onUpdate, onChange, busy: loading, onBusy, 
 
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
+      {film && (
+        <FilmMode
+          campaign={campaign}
+          loading={loading}
+          error={error}
+          unkept={latest && illustrations[latest.id]?.unkept?.image}
+          onSend={(text) => send(text, [])}
+          onClose={onFilmEnd}
+        />
+      )}
       <div ref={scrollRef} className="flex-1 overflow-y-auto px-4 py-6 sm:px-8">
         <div className="space-y-8">
           {(campaign.setup.pictures?.length ?? 0) > 0 && (
@@ -454,7 +473,7 @@ export function ChatView({ campaign, onUpdate, onChange, busy: loading, onBusy, 
             </div>
           )}
           {campaign.messages.map((m) => (
-            <MessageItem key={m.id} id={m.id} role={m.role} content={m.content} speakers={m.speakers} pictures={m.pictures} illustration={illustrations[m.id]} painting={painted.get(m.id)} own={shownIn(m, campaign.box)} by={m.shown?.by} onHidePicture={m.shown && !loading ? hidePicture : undefined} onPaint={paint} branching={branching} />
+            <MessageItem key={m.id} id={m.id} role={m.role} content={m.content} speakers={m.speakers} pictures={m.pictures} illustration={illustrations[m.id]} painting={painted.get(m.id)} own={shownIn(m, own)} by={m.shown?.by} onHidePicture={m.shown && !loading ? hidePicture : undefined} onPaint={paint} branching={branching} />
           ))}
           {loading && (
             <div className="divider-ornament text-sm italic">
@@ -579,7 +598,7 @@ const MessageItem = memo(function MessageItem({
   illustration?: Illustration;
   painting?: Painting;
   /** The player's own picture that came with this reply, and who gave it. */
-  own?: BoxPicture;
+  own?: OwnPicture;
   by?: string;
   onHidePicture?: (messageId: string) => void;
   onPaint: (id: string, content: string) => void;
