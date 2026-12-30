@@ -4,6 +4,7 @@ interface Said {
   text: string;
   voice: string;
   speaker?: string | null;
+  volume?: number;
 }
 const said: Said[] = [];
 /** What happens to each utterance in turn: an error, silence, or (when used up) normal speech. */
@@ -11,6 +12,7 @@ let trouble: (string | null)[] = [];
 
 class Utterance {
   voice!: { name: string };
+  volume = 1;
   onstart?: () => void;
   onend?: () => void;
   onboundary?: (e: { name: string; charIndex: number }) => void;
@@ -36,7 +38,7 @@ function next() {
       return;
     }
     u.onstart?.();
-    said.push({ text: u.text, voice: u.voice.name, speaker: narratorState().speaker });
+    said.push({ text: u.text, voice: u.voice.name, speaker: narratorState().speaker, volume: u.volume });
     u.onend?.();
     waiting.shift();
     busy = false;
@@ -175,4 +177,23 @@ test("when an own voice does not answer, another voice reads the whole text", as
     narrator.configure({ voice: null });
     globalThis.fetch = realFetch;
   }
+});
+
+test("a whispered line is softer and a shouted one louder, also when the narrator reads everything", async () => {
+  const text = 'She whispers "come in." He sits. "No!" he shouts.';
+  const speakers = [{ at: 13, name: "Clara" }, { at: 32, name: "Joost" }];
+  const volumes = async () => {
+    said.length = 0;
+    await narrator.play("m", text, speakers);
+    for (let i = 0; i < 200 && narratorState().speakingId; i++) await new Promise((r) => setTimeout(r, 5));
+    return said.map((s) => s.volume!);
+  };
+  narrator.configure({ cast: false });
+  const [a, whisper, b, shout, c] = await volumes();
+  expect([a, b, c]).toEqual([a, a, a]);
+  expect(whisper).toBeLessThan(a);
+  expect(shout).toBeGreaterThan(a);
+  narrator.configure({ acted: false });
+  expect(await volumes()).toHaveLength(1);
+  narrator.configure({ cast: true, acted: true });
 });

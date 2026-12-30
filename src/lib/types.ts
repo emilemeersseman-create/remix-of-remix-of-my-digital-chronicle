@@ -47,7 +47,20 @@ export interface Speaker {
   at: number;
   name: string;
   voice?: "woman" | "man";
+  /** How they say it, when that is not in a normal voice. */
+  say?: Delivery;
 }
+
+export type Delivery =
+  | "whisper"
+  | "soft"
+  | "shout"
+  | "scream"
+  | "happy"
+  | "sad"
+  | "angry"
+  | "afraid"
+  | "seductive";
 
 export interface ChatMessage {
   id: string;

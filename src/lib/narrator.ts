@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { castVoices, chosenVoice, type Role } from "@/lib/cast";
+import { BROWSER_SOUND } from "@/lib/delivery";
 import { mouthOpening, type Word } from "@/lib/mouth";
 import {
   isOwn,
@@ -9,7 +10,7 @@ import {
   type OwnVoice,
   type Spoken,
 } from "@/lib/own-voices";
-import { readPieces, signQuotes } from "@/lib/speakers";
+import { deliveriesOf, readPieces, signQuotes } from "@/lib/speakers";
 import {
   languageOf,
   selectFemaleVoice,
@@ -20,7 +21,7 @@ import {
   type Gender,
   type Language,
 } from "@/lib/speech";
-import type { Speaker } from "@/lib/types";
+import type { Delivery, Speaker } from "@/lib/types";
 
 // One shared narrator for the whole app, using the browser's voices and, if the
 // player switched them on, the player's own (own-voices.ts).
@@ -36,6 +37,8 @@ export interface NarratorSettings {
   rate: number;
   /** Characters say their own lines, each in their own voice. */
   cast: boolean;
+  /** Whisper, shout and scream where the story says so. */
+  acted: boolean;
   /** Look for the player's own voices on this computer. */
   ownVoices: boolean;
 }
@@ -58,6 +61,7 @@ const DEFAULTS: NarratorSettings = {
   voiceNl: null,
   rate: 0.95,
   cast: true,
+  acted: true,
   ownVoices: false,
 };
 const SERVER_STATE: NarratorState = {
@@ -81,6 +85,7 @@ function loadSettings(): NarratorSettings {
       voiceNl: typeof saved.voiceNl === "string" ? saved.voiceNl : DEFAULTS.voiceNl,
       rate: typeof saved.rate === "number" ? saved.rate : DEFAULTS.rate,
       cast: typeof saved.cast === "boolean" ? saved.cast : DEFAULTS.cast,
+      acted: typeof saved.acted === "boolean" ? saved.acted : DEFAULTS.acted,
       ownVoices: saved.ownVoices === true,
     };
   } catch {
@@ -179,6 +184,8 @@ interface Part {
   text: string;
   voices: SpeechSynthesisVoice[];
   pitch: number;
+  /** How it is said, when that is not in a normal voice. */
+  say?: Delivery;
   speaker: string | null;
 }
 
@@ -269,7 +276,7 @@ function speak(
         if (!isOwn(voice)) return null;
         const ready = spoken.find((s) => s.part === part);
         if (ready) return ready.speech;
-        const speech = speakOwn(part.text, voice, state.rate);
+        const speech = speakOwn(part.text, voice, state.rate, part.say);
         spoken.push({ part, speech });
         return speech;
       };
@@ -299,8 +306,10 @@ function speak(
       const utterance = new SpeechSynthesisUtterance(part.text);
       utterance.voice = voiceFor(part);
       utterance.lang = utterance.voice.lang;
-      utterance.pitch = part.pitch;
-      utterance.rate = state.rate;
+      const sound = BROWSER_SOUND[part.say ?? "normal"];
+      utterance.pitch = part.pitch * sound.pitch;
+      utterance.rate = state.rate * sound.rate;
+      utterance.volume = sound.volume;
       utterance.onstart = () => {
         if (!active()) return;
         clearTimeout(watch);
@@ -367,7 +376,12 @@ export const narrator = {
       narrator.stop();
       set({ error: { id, text } });
     };
-    const text = spokenText(stripLedger(signQuotes(markdown, state.cast ? speakers : [])));
+    const says = state.acted ? deliveriesOf(markdown, speakers) : [];
+    // When the narrator reads everything, only the lines said in another way are set apart.
+    const apart = speakers
+      .map((speaker, i) => ({ speaker, say: says[i] }))
+      .filter(({ say }) => state.cast || say);
+    const text = spokenText(stripLedger(signQuotes(markdown, apart.map((a) => a.speaker))));
     const best = (language: Language, preferred: string | null) => {
       const chosen = chosenVoice(voices, own, language);
       if (chosen) return chosen;
@@ -392,7 +406,7 @@ export const narrator = {
     const roles = state.cast && speakers.length > 0 ? (rolesFor?.(speakers) ?? []) : [];
     const cast = castVoices(roles, voices, language, voice);
     // The speakers of this reply are the last ones that were asked about, under their full names.
-    const names = speakers.map((s) => nameOf(s.name));
+    const names = apart.map((a) => nameOf(a.speaker.name));
     const parts = readPieces(text).flatMap(({ text, speaker }): Part[] => {
       const name = speaker === null ? null : names[speaker];
       const theirs = name ? cast.get(name) : undefined;
@@ -400,6 +414,7 @@ export const narrator = {
         text: chunk,
         voices: theirs ? [...new Set([theirs.voice, ...reading])] : reading,
         pitch: theirs?.pitch ?? 1,
+        say: speaker === null ? undefined : apart[speaker].say,
         speaker: theirs ? name : null,
       }));
     });
@@ -470,10 +485,10 @@ export const narrator = {
   configure(patch: Partial<NarratorSettings>) {
     set(patch);
     try {
-      const { auto, voice, voiceNl, rate, cast, ownVoices } = state;
+      const { auto, voice, voiceNl, rate, cast, acted, ownVoices } = state;
       localStorage.setItem(
         SETTINGS_KEY,
-        JSON.stringify({ auto, voice, voiceNl, rate, cast, ownVoices }),
+        JSON.stringify({ auto, voice, voiceNl, rate, cast, acted, ownVoices }),
       );
     } catch {
       /* The choice still applies until the page is closed. */

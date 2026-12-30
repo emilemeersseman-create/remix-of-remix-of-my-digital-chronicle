@@ -1,10 +1,11 @@
+import { markedDelivery, toldDelivery } from "./delivery";
 import { splitPresent } from "./witnesses";
-import type { ChatMessage, Speaker } from "./types";
+import type { ChatMessage, Delivery, Speaker } from "./types";
 
 /** How the storyteller marks who says what, so that every character can have a voice of their own. */
 export const SPEAKER_FORMAT = `WHO IS SPEAKING: right before the opening quotation mark of everything said aloud in the scene, put a mark with the speaker's name and w for a woman or m for a man, like this:
 [[Name|w]]"They counted twice," she says. [[Name|w]]"Twice."
-Use the name as on their card, or a short description for someone without a name, such as [[Innkeeper|m]]. Repeat the mark for every separate quote. No mark for the player character, for thoughts, for quoted writing, or in the suggestions. The app takes the marks out and the player never sees them, so the text must also be clear without them.`;
+Use the name as on their card, or a short description for someone without a name, such as [[Innkeeper|m]]. Repeat the mark for every separate quote. When a line is not said in a normal voice, add one word for how it sounds: whisper, soft, shout, scream, happy, sad, angry, afraid or seductive (adults only), in English in every language: [[Name|w|whisper]]"Come in." Loudness goes before mood. Use it only where it can clearly be heard in their voice, and then for every quote said so; most lines have none. No mark for the player character, for thoughts, for quoted writing, or in the suggestions. The app takes the marks out and the player never sees them, so the text must also be clear without them.`;
 
 const OPEN = `["“”„«‘']`;
 const MARK = new RegExp(
@@ -22,11 +23,14 @@ export function splitSpeakers(text: string): { content: string; speakers?: Speak
   for (const m of text.matchAll(MARK)) {
     content += text.slice(from, m.index);
     from = m.index + m[0].length;
-    const [name, sex] = (m[1] ?? m[2]).split("|").map((s) => s.replace(/[*_`]/g, "").trim());
+    const [name, ...rest] = (m[1] ?? m[2]).split("|").map((s) => s.replace(/[*_`]/g, "").trim());
+    const say = rest.map(markedDelivery).find(Boolean);
+    const sex = rest.find((r) => !markedDelivery(r));
     if (!name || PLAYER.test(name)) continue;
     const speaker: Speaker = { at: content.length, name };
     if (/^(w|f|v)/i.test(sex ?? "")) speaker.voice = "woman";
     else if (/^m/i.test(sex ?? "")) speaker.voice = "man";
+    if (say) speaker.say = say;
     speakers.push(speaker);
   }
   content += text.slice(from);
@@ -43,9 +47,9 @@ export function readReply(narration: string): Pick<ChatMessage, "content" | "pre
 export function withSpeakers(text: string, { speakers = [] }: Pick<ChatMessage, "speakers">): string {
   let marked = "";
   let from = 0;
-  for (const { at, name, voice } of speakers) {
+  for (const { at, name, voice, say } of speakers) {
     if (at >= text.length) break;
-    marked += `${text.slice(from, at)}[[${name}${voice ? `|${voice[0]}` : ""}]]`;
+    marked += `${text.slice(from, at)}[[${name}${voice ? `|${voice[0]}` : ""}${say ? `|${say}` : ""}]]`;
     from = at;
   }
   return marked + text.slice(from);
@@ -75,6 +79,15 @@ function quoteEnd(text: string, at: number): number {
     return i + 1;
   }
   return limit;
+}
+
+/** How each speaker says their line: as marked, or else as the words around the quote tell. */
+export function deliveriesOf(content: string, speakers: Speaker[] = []): (Delivery | undefined)[] {
+  return speakers.map(({ at, say }) => {
+    if (say) return say;
+    const end = quoteEnd(content, at);
+    return end === -1 ? undefined : toldDelivery(content, at, end);
+  });
 }
 
 // Characters that no story contains. They mark the quotes while the text is made ready for reading.

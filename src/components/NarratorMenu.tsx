@@ -29,6 +29,7 @@ export function NarratorMenu() {
   const [open, setOpen] = useState(false);
   const auto = useNarrator((s) => s.auto);
   const cast = useNarrator((s) => s.cast);
+  const acted = useNarrator((s) => s.acted);
   const rate = useNarrator((s) => s.rate);
   const own = useNarrator((s) => s.ownVoices);
   const ownStatus = useNarrator((s) => s.ownStatus);
@@ -76,6 +77,18 @@ export function NarratorMenu() {
               }}
             />
             Characters speak their own lines. Press a face to change that person's voice.
+          </label>
+          <label className="mt-2 flex cursor-pointer items-start gap-2 text-sm text-foreground">
+            <input
+              type="checkbox"
+              className="mt-1"
+              checked={acted}
+              onChange={(e) => {
+                narrator.stop();
+                narrator.configure({ acted: e.target.checked });
+              }}
+            />
+            Voices follow the story: whisper, shout, sad, happy
           </label>
 
           <label className="mt-2 flex cursor-pointer items-start gap-2 text-sm text-foreground">

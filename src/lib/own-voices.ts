@@ -1,4 +1,6 @@
 import type { Language, VoiceLike } from "./speech";
+import type { Delivery } from "./types";
+import { whisperer } from "./whisper";
 
 // The player's own voices, made and spoken by a small program on their own
 // computer. Nothing leaves that computer and it costs no credits. The names
@@ -90,6 +92,68 @@ export function ownLoudness(): number {
   return Math.min(1, Math.sqrt(power) * 9);
 }
 
+/** Playing faster also makes a voice higher, as when someone raises it. */
+const SPEED: Record<Delivery, number> = {
+  whisper: 0.96,
+  soft: 0.97,
+  shout: 1.07,
+  scream: 1.16,
+  happy: 1.06,
+  sad: 0.92,
+  angry: 0.97,
+  afraid: 1.08,
+  // These are the voices of real people, so this stays a soft voice and nothing more.
+  seductive: 0.97,
+};
+const QUIET: Partial<Record<Delivery, number>> = {
+  soft: 0.55,
+  seductive: 0.55,
+  sad: 0.65,
+  afraid: 0.7,
+};
+
+/** What the sound passes through on its way out. Shouting is pressed and sharp, not only louder. */
+function throughVoice(
+  context: BaseAudioContext,
+  end: AudioNode,
+  tremblers: Set<AudioScheduledSourceNode>,
+  say?: Delivery,
+): AudioNode {
+  if (!say || say === "whisper" || say === "happy") return end;
+  const volume = context.createGain();
+  volume.connect(end);
+  const quiet = QUIET[say];
+  if (quiet) {
+    volume.gain.value = quiet;
+    if (say === "afraid") {
+      // A trembling voice.
+      const tremble = context.createOscillator();
+      const depth = context.createGain();
+      tremble.frequency.value = 7;
+      depth.gain.value = 0.22;
+      tremble.connect(depth).connect(volume.gain);
+      tremble.start();
+      tremblers.add(tremble);
+    }
+    return volume;
+  }
+  const scream = say === "scream";
+  volume.gain.value = scream ? 1.25 : say === "angry" ? 0.9 : 1.15;
+  const press = context.createDynamicsCompressor();
+  press.threshold.value = scream ? -34 : -28;
+  press.ratio.value = scream ? 10 : 6;
+  press.attack.value = 0.002;
+  press.release.value = 0.08;
+  press.connect(volume);
+  const sharp = context.createBiquadFilter();
+  sharp.type = "peaking";
+  sharp.frequency.value = scream ? 3200 : 2600;
+  sharp.Q.value = 0.7;
+  sharp.gain.value = scream ? 10 : 7;
+  sharp.connect(press);
+  return sharp;
+}
+
 export interface Spoken {
   /** Resolves when the last sound was heard. Rejects with an Error whose message is a short code. */
   play(onStart: () => void): Promise<void>;
@@ -97,10 +161,11 @@ export interface Spoken {
 }
 
 /** Ask for a text right away. It is only heard once `play` is called, so the next one can be ready in time. */
-export function speakOwn(text: string, voice: OwnVoice, speed: number): Spoken {
-  const rate = speed / NORMAL_RATE;
+export function speakOwn(text: string, voice: OwnVoice, speed: number, say?: Delivery): Spoken {
+  const rate = (speed / NORMAL_RATE) * (say ? SPEED[say] : 1);
+  const whisper = say === "whisper" ? whisperer() : null;
   const abort = new AbortController();
-  const sources = new Set<AudioBufferSourceNode>();
+  const sources = new Set<AudioScheduledSourceNode>();
   const pieces: Float32Array<ArrayBuffer>[] = [];
   let finished = false;
   let failure: Error | null = null;
@@ -119,10 +184,11 @@ export function speakOwn(text: string, voice: OwnVoice, speed: number): Spoken {
     for (;;) {
       const { done, value } = await reader.read();
       if (done) break;
-      const samples = read(value);
+      const samples = whisper ? whisper.push(read(value)) : read(value);
       if (samples.length) pieces.push(samples);
       wake();
     }
+    if (whisper) pieces.push(whisper.end());
   })()
     .catch((error: unknown) => {
       failure = error instanceof Error ? error : new Error("own-voice-failed");
@@ -140,9 +206,10 @@ export function speakOwn(text: string, voice: OwnVoice, speed: number): Spoken {
         await Promise.race([context.resume(), new Promise((r) => setTimeout(r, 500))]);
         if (context.state === "suspended") throw new Error("not-allowed");
       }
+      const way = throughVoice(context, meter, sources, say);
       let next = 0;
       let last: AudioBufferSourceNode | null = null;
-      for (let i = 0; !abort.signal.aborted; ) {
+      for (let i = 0; !abort.signal.aborted;) {
         const waiting = pieces.length - i;
         const seconds = pieces.slice(i).reduce((sum, p) => sum + p.length, 0) / RATE;
         if (waiting === 0 || (!last && !finished && seconds < AHEAD)) {
@@ -156,7 +223,7 @@ export function speakOwn(text: string, voice: OwnVoice, speed: number): Spoken {
         const source = context.createBufferSource();
         source.buffer = buffer;
         source.playbackRate.value = rate;
-        source.connect(meter);
+        source.connect(way);
         if (!last) onStart();
         next = Math.max(next, context.currentTime + 0.02);
         source.start(next);
@@ -168,6 +235,7 @@ export function speakOwn(text: string, voice: OwnVoice, speed: number): Spoken {
       if (abort.signal.aborted) return;
       const left = next - context.currentTime;
       if (left > 0) await new Promise((resolve) => setTimeout(resolve, left * 1000));
+      for (const source of sources) source.stop();
       if (failure || !last) throw failure ?? new Error("own-voice-silent");
     },
     stop() {
