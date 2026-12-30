@@ -115,6 +115,7 @@ export function worldFor(c: Campaign, playAs: string, givenName: string): { worl
         nature: p.nature && say(p.nature),
         wants: say(p.wants),
         family: p.family && say(p.family),
+        ...(p.ties && { ties: p.ties.map((t) => ({ ...t, what: say(t.what) })) }),
         lastSeen: say(p.lastSeen),
         knows: p.knows.map(say),
         standing,

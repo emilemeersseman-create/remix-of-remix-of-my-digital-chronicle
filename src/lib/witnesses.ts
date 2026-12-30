@@ -31,9 +31,32 @@ export function splitPresent(reply: string): { content: string; present?: string
   return { content, present: [...new Set(present)] };
 }
 
-/** A message as the AI reads it, with its witnesses where they are known. */
-export function withWitnesses(text: string, m: Pick<ChatMessage, "present">): string {
-  return m.present ? `${text}\n\nPresent: ${m.present.join(", ") || "nobody"}` : text;
+const PLACE = /^[\s*_>#-]*Place[\s*_]*:[\s*_]*(.+)$/i;
+
+/** Cut the "Place: ..." line out of the end of a reply, where the storyteller writes one. */
+export function splitPlace(reply: string): { content: string; place?: string } {
+  const lines = reply.trimEnd().split(/\r?\n/);
+  const at = lines.map((l) => PLACE.test(l)).lastIndexOf(true);
+  if (at === -1 || at < lines.length - 4) return { content: reply };
+  const place = PLACE.exec(lines[at])![1].replace(/[*_`]/g, "").replace(/\.\s*$/, "").trim();
+  const content = [...lines.slice(0, at), ...lines.slice(at + 1)]
+    .join("\n")
+    .trimEnd()
+    .replace(/\n\s*-{3,}$/, "")
+    .trimEnd();
+  return { content, ...(place && { place }) };
+}
+
+/** A message as the AI reads it, with its place and witnesses where they are known. */
+export function withWitnesses(text: string, m: Pick<ChatMessage, "present" | "place">): string {
+  return [
+    text,
+    [m.place && `Place: ${m.place}`, m.present && `Present: ${m.present.join(", ") || "nobody"}`]
+      .filter(Boolean)
+      .join("\n"),
+  ]
+    .filter(Boolean)
+    .join("\n\n");
 }
 
 /** Who was in the latest scene, or undefined when that is not known. */
@@ -69,3 +92,8 @@ export const WITNESS_RULES = `WHO KNOWS WHAT:
 export const PRESENT_FORMAT = `After everything else, close with one last line that the app removes and keeps as the record of who witnessed this scene:
 Present: <names of everyone besides the player who could see or hear this scene, as on their cards, separated by commas; or "nobody">
 Leave out people who are only mentioned, and people too far away to hear.`;
+
+/** Asked for where the ledger has no location. The map is drawn from it. */
+export const PLACE_FORMAT = `Right before that last line, write where the scene ends, on a line the app removes too:
+Place: <building or spot>, <town>
+Keep it short, and write a place exactly the same way every time the story is there.`;

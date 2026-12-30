@@ -45,6 +45,8 @@ export function branch(c: Campaign, messageId: string, title: string): Campaign 
     createdAt: Date.now(),
     // Questions asked later could give away what happens in the original.
     asides: length < c.messages.length ? undefined : c.asides,
+    // The other pictures may show what is yet to happen.
+    ...(c.paintings && { paintings: c.paintings.filter((p) => at.messages.some((m) => m.id === p.messageId)) }),
     branch: { from: c.id, at: length },
   };
 }

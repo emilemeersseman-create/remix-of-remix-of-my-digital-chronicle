@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { browserDb } from "./browser-db";
+import { albumDb, browserDb } from "./browser-db";
 import { backupName, newestBackups, oldBackups, oldSetupBackups, setupBackupName, setupBackups } from "./backup-files";
 import { isNarratorFile, narratorFile, narratorFileName, narratorFromFile, type PicturedFace } from "./narrator-file";
 import { WORDS } from "./ready-made";
@@ -91,6 +91,21 @@ async function writeFile(to: Folder, name: string, content: string | Blob) {
 async function writeOne(to: Folder, c: Campaign) {
   await writeFile(to, backupName(c), source.toFile(c));
   for (const old of oldBackups(await namesIn(to), c.id)) await to.removeEntry(old);
+  await writePaintings(to, c);
+}
+
+/** Painted scenes get a folder of their own. A picture never changes, so each is written once. */
+const PAINTED = "painted pictures";
+
+async function writePaintings(to: Folder, c: Campaign) {
+  if (!c.paintings?.length) return;
+  const into = (await to.getDirectoryHandle(PAINTED, { create: true })) as Folder;
+  const have = new Set(await namesIn(into));
+  for (const { id, file } of c.paintings) {
+    if (have.has(file)) continue;
+    const picture = await albumDb.get("pictures", id);
+    if (picture instanceof Blob) await writeFile(into, file, picture);
+  }
 }
 
 async function writeSetup(to: Folder, evenEmpty: boolean) {
@@ -271,6 +286,17 @@ export const backup = {
       }
     }
     return found.sort((a, b) => b.at - a.at);
+  },
+
+  /** A painted scene from the folder, or null when it is not there. */
+  async picture(file: string): Promise<Blob | null> {
+    if (state.status !== "on" || !folder) return null;
+    try {
+      const from = await folder.getDirectoryHandle(PAINTED);
+      return await (await from.getFileHandle(file)).getFile();
+    } catch {
+      return null;
+    }
   },
 
   async stop() {

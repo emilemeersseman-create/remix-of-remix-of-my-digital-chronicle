@@ -1,5 +1,5 @@
 import { markedDelivery, toldDelivery } from "./delivery";
-import { splitPresent } from "./witnesses";
+import { splitPlace, splitPresent } from "./witnesses";
 import type { ChatMessage, Delivery, Speaker } from "./types";
 
 /** How the storyteller marks who says what, so that every character can have a voice of their own. */
@@ -38,9 +38,10 @@ export function splitSpeakers(text: string): { content: string; speakers?: Speak
 }
 
 /** Everything the app keeps from a reply of the storyteller. */
-export function readReply(narration: string): Pick<ChatMessage, "content" | "present" | "speakers"> {
+export function readReply(narration: string): Pick<ChatMessage, "content" | "present" | "place" | "speakers"> {
   const { content, present } = splitPresent(narration);
-  return { ...splitSpeakers(content), ...(present && { present }) };
+  const { content: story, place } = splitPlace(content);
+  return { ...splitSpeakers(story), ...(place && { place }), ...(present && { present }) };
 }
 
 /** A reply as the storyteller wrote it, so it keeps marking who speaks. */

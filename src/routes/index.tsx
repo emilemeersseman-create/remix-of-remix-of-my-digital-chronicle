@@ -9,6 +9,7 @@ import { AskPanel } from "@/components/AskPanel";
 import { NarratorFigure } from "@/components/NarratorFigure";
 import { SaveNotice } from "@/components/SaveNotice";
 import { SceneBanner } from "@/components/SceneBanner";
+import { WorldBook } from "@/components/WorldBook";
 import { StatusList } from "@/components/StatusList";
 import { useWide } from "@/hooks/use-wide";
 import { storage } from "@/lib/storage";
@@ -26,6 +27,7 @@ function Index() {
   const [hydrated, setHydrated] = useState(false);
   const wide = useWide();
   const [panel, setPanel] = useState<Panel>(null);
+  const [book, setBook] = useState(false);
   /** Words the panel puts in the player's text box. */
   const [offered, setOffered] = useState<string | null>(null);
   /** Campaigns the Chronicler is writing for right now. */
@@ -109,6 +111,7 @@ function Index() {
         allCampaigns={all}
         panel={panel}
         onPanel={setPanel}
+        onBook={() => setBook(true)}
         onUpdate={(c) => {
           setCampaign(c);
           refresh();
@@ -137,6 +140,14 @@ function Index() {
         }}
       />
       <SaveNotice />
+      {book && (
+        <WorldBook
+          campaign={campaign}
+          locked={!!busy[campaign.id]}
+          onChange={change(campaign.id)}
+          onClose={() => setBook(false)}
+        />
+      )}
       <SceneBanner campaign={campaign} onChange={change(campaign.id)}>{!wide && narratorFigure(true)}</SceneBanner>
       <div className="relative flex min-h-0 flex-1">
         <StatusList

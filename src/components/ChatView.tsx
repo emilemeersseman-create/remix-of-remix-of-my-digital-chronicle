@@ -9,6 +9,8 @@ import { correctionsSince } from "@/lib/edits";
 import { facesOnly } from "@/lib/face-only";
 import { facesForPainter, justBefore, sceneForPainter } from "@/lib/illustration";
 import { withOocRulings } from "@/lib/ooc";
+import { album } from "@/lib/album";
+import { newestByMessage, paintingOf, withPainting } from "@/lib/paintings";
 import { lastActionIndex, undoLastAction, withCheckpoint, withoutLastReply } from "@/lib/undo";
 import { contentForAI, earlierPictureNotes, picturesToDescribe } from "@/lib/picture-notes";
 import { addPicture, loadPicture } from "@/lib/pictures";
@@ -21,8 +23,8 @@ import { storage } from "@/lib/storage";
 import { splitStatus } from "@/lib/status";
 import { splitSuggestions, withSuggestion } from "@/lib/suggestions";
 import { narrator } from "@/lib/narrator";
-import { BigPicture } from "@/components/BigPicture";
-import { PaintedWith } from "@/components/PaintedWith";
+import { ScenePicture, type Illustration } from "@/components/ScenePicture";
+import { messageAnchor } from "@/components/WorldBook";
 import { ReadAloud } from "@/components/ReadAloud";
 import { SuggestedActions } from "@/components/SuggestedActions";
 import { BranchButton, type Branching } from "@/components/BranchButton";
@@ -31,7 +33,7 @@ import { StatusList } from "@/components/StatusList";
 import { TurnActions } from "@/components/TurnActions";
 import { PictureAttachment, PictureView } from "@/components/PictureAttachment";
 import { Button } from "@/components/ui/button";
-import { pictureKey, type Campaign, type ChatMessage, type Picture, type Speaker } from "@/lib/types";
+import { pictureKey, type Campaign, type ChatMessage, type Painting, type Picture, type Speaker } from "@/lib/types";
 
 interface Props {
   campaign: Campaign;
@@ -46,18 +48,6 @@ interface Props {
   /** Words from the panel to put in the text box. */
   offered: string | null;
   onOfferTaken: () => void;
-}
-
-interface Illustration {
-  image?: string;
-  /** Painted by the second model, after the first declined. */
-  second?: boolean;
-  /** Which milder version it is (1 to 4), when both models declined the scene as written. */
-  milder?: number;
-  /** Whose portraits the painter was given. */
-  faces?: string[];
-  loading: boolean;
-  error?: string;
 }
 
 /** The server accepts this many pictures per action; any others arrive as descriptions. */
@@ -344,8 +334,17 @@ export function ChatView({ campaign, onUpdate, onChange, busy: loading, onBusy, 
         faces,
         justBefore(campaignRef.current.messages, id),
       );
-      const painting = await runPaint({ data: { scene, faces } });
-      show({ ...painting, faces: faces.map((f) => f.name), loading: false });
+      const { image, ...made } = await runPaint({ data: { scene, faces } });
+      const about = { ...made, faces: faces.map((f) => f.name) };
+      try {
+        const painting = paintingOf(campaignRef.current, id, about);
+        await album.keep(painting.id, image);
+        onChange((c) => withPainting(c, painting));
+        show({ loading: false, unkept: undefined });
+      } catch (e) {
+        console.error("the picture could not be kept:", e);
+        show({ loading: false, unkept: { image, ...about } });
+      }
     } catch (e) {
       const msg = e instanceof Error ? e.message : "";
       show({
@@ -384,6 +383,8 @@ export function ChatView({ campaign, onUpdate, onChange, busy: loading, onBusy, 
       setAdding(false);
     }
   };
+
+  const painted = useMemo(() => newestByMessage(campaign.paintings), [campaign.paintings]);
 
   const openBranch = useRef(onBranch);
   openBranch.current = onBranch;
@@ -435,7 +436,7 @@ export function ChatView({ campaign, onUpdate, onChange, busy: loading, onBusy, 
             </div>
           )}
           {campaign.messages.map((m) => (
-            <MessageItem key={m.id} id={m.id} role={m.role} content={m.content} speakers={m.speakers} pictures={m.pictures} illustration={illustrations[m.id]} onPaint={paint} branching={branching} />
+            <MessageItem key={m.id} id={m.id} role={m.role} content={m.content} speakers={m.speakers} pictures={m.pictures} illustration={illustrations[m.id]} painting={painted.get(m.id)} onPaint={paint} branching={branching} />
           ))}
           {loading && (
             <div className="divider-ornament text-sm italic">
@@ -543,6 +544,7 @@ const MessageItem = memo(function MessageItem({
   speakers,
   pictures,
   illustration,
+  painting,
   onPaint,
   branching,
 }: {
@@ -552,32 +554,14 @@ const MessageItem = memo(function MessageItem({
   speakers?: Speaker[];
   pictures?: Picture[];
   illustration?: Illustration;
+  painting?: Painting;
   onPaint: (id: string, content: string) => void;
   branching: Branching;
 }) {
   return role === "assistant" ? (
-    <article className="prose-chronicle">
+    <article id={messageAnchor(id)} className="prose-chronicle scroll-mt-4">
       <ReactMarkdown>{splitStatus(content).story}</ReactMarkdown>
-      {illustration?.image && (
-        <BigPicture src={illustration.image} alt="Illustration of this scene" className="mt-4 block w-full max-w-3xl rounded border border-gold/30" />
-      )}
-      {illustration?.image && <PaintedWith names={illustration.faces} />}
-      {illustration?.image && !!illustration.milder && (
-        <p className="mt-2 text-xs text-muted-foreground">
-          The image models declined this scene as it is written, so this is a milder version of it
-          (step {illustration.milder} of 4).
-        </p>
-      )}
-      {illustration?.second && (
-        <p className="mt-2 text-xs text-muted-foreground">
-          The first image model could not paint this scene, so a second one did. That costs about as much as four turns.
-        </p>
-      )}
-      {illustration?.error && (
-        <p role="alert" className="mt-2 text-sm text-destructive">
-          {illustration.error}
-        </p>
-      )}
+      <ScenePicture illustration={illustration} painting={painting} />
       <div className="mt-3 flex flex-wrap items-start gap-2">
         <ReadAloud id={id} text={content} speakers={speakers} />
         <Button
@@ -588,7 +572,7 @@ const MessageItem = memo(function MessageItem({
           title="A lifelike picture with the faces you gave people. Costs about as much as two or three turns"
           className="border-gold/40 text-[13px] text-gold-soft"
         >
-          {illustration?.loading ? "Painting the scene…" : illustration?.image ? "Paint again" : "Illustrate this scene"}
+          {illustration?.loading ? "Painting the scene…" : illustration?.unkept || painting ? "Paint again" : "Illustrate this scene"}
         </Button>
         <BranchButton id={id} branching={branching} />
       </div>

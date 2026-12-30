@@ -29,7 +29,7 @@ export function BackupMenu({ onLoaded }: { onLoaded: () => void }) {
               : status === "framed"
                 ? "Folders can't be chosen inside the Lovable preview. Open the app in its own tab and turn on backups there. Chronicles from this preview may not be in that tab: save them to a file here and load the file there."
                 : folder
-                  ? `Every chronicle is saved to your folder "${folder}" after each turn. Your house rules and starting points are saved there too. The last seven days with changes are kept.`
+                  ? `Every chronicle is saved to your folder "${folder}" after each turn. Your house rules, starting points and painted scenes are saved there too. The last seven days with changes are kept.`
                   : "Choose a folder on this computer, and every chronicle is saved there after each turn, along with your house rules and starting points."}
             {savedAt &&
               ` Last backup: ${new Date(savedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}.`}

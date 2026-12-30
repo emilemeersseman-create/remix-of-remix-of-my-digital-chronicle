@@ -1,4 +1,4 @@
-import type { Character, LedgerEntry } from "./types";
+import type { Character, LedgerEntry, Tie, TieKind } from "./types";
 
 /** Full cards sent with one action; anyone else in the campaign gets one line. */
 const MAX_FULL_CARDS = 8;
@@ -14,7 +14,14 @@ const TEXT_FIELDS = ["who", "look", "nature", "wants", "standing", "lastSeen", "
 const LIST_FIELDS = ["aliases", "history", "knows"] as const;
 
 /** A change to one card. `newName` renames it, for example once a full name is learned. */
-export type CharacterUpdate = Partial<Character> & { name: string; newName?: string };
+export type CharacterUpdate = Partial<Omit<Character, "ties">> & {
+  name: string;
+  newName?: string;
+  /** "none" ends the earlier bonds with someone. */
+  ties?: (Omit<Tie, "kind"> & { kind: TieKind | "none" })[];
+};
+
+export const TIE_KINDS: TieKind[] = ["love", "friend", "hate", "owes", "family", "works for"];
 
 const norm = (s: string) => s.trim().replace(/\s+/g, " ").toLowerCase();
 const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
@@ -23,6 +30,45 @@ const list = (v: unknown) => (Array.isArray(v) ? v : [v]).map(text).filter(Boole
 function addNew(old: string[], added: string[]): string[] {
   const seen = new Set(old.map(norm));
   return [...old, ...added.filter((s) => !seen.has(norm(s)) && seen.add(norm(s)))];
+}
+
+type TieUpdate = NonNullable<CharacterUpdate["ties"]>;
+
+function readTies(raw: unknown): TieUpdate {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((t): TieUpdate => {
+    const to = text(t?.to);
+    const kind = text(t?.kind).toLowerCase();
+    if (!to || PLAYER.test(to)) return [];
+    if (kind === "none") return [{ to, kind, what: "" }];
+    const known = TIE_KINDS.find((k) => k === kind);
+    return known ? [{ to, kind: known, what: text(t.what) }] : [];
+  });
+}
+
+const PLAYER = /^(you|(the )?player( character)?)$/i;
+
+/** One bond of a kind per person. Family stays family, also when "none" ends the rest. */
+function mergeTies(old: Tie[] = [], added: CharacterUpdate["ties"] = []): Tie[] {
+  let ties = old;
+  for (const { to, kind, what } of added) {
+    const about = (t: Tie) => norm(t.to) === norm(to);
+    ties =
+      kind === "none"
+        ? ties.filter((t) => !about(t) || t.kind === "family")
+        : [...ties.filter((t) => !about(t) || t.kind !== kind), { to, kind, what }];
+  }
+  return ties;
+}
+
+/** Only the bonds from these changes, for people who have a card. Their order stays the same. */
+export function withTies(cards: Character[], updates: CharacterUpdate[]): Character[] {
+  const result = [...cards];
+  for (const u of updates) {
+    const i = findCard(result, u.name);
+    if (i >= 0 && u.ties?.length) result[i] = { ...result[i], ties: mergeTies(result[i].ties, u.ties) };
+  }
+  return result;
 }
 
 /** Read card changes from the AI, skipping anything malformed. */
@@ -35,6 +81,8 @@ export function readUpdates(raw: unknown): CharacterUpdate[] {
     if (text(r.newName)) u.newName = text(r.newName);
     for (const f of TEXT_FIELDS) if (text(r[f])) u[f] = text(r[f]);
     for (const f of LIST_FIELDS) if (list(r[f]).length) u[f] = list(r[f]);
+    const ties = readTies(r.ties);
+    if (ties.length) u.ties = ties;
     return [u];
   });
 }
@@ -70,6 +118,7 @@ export function mergeCharacters(cards: Character[], updates: CharacterUpdate[]):
     const next: Character = { ...old };
     for (const f of TEXT_FIELDS) if (u[f]) next[f] = u[f];
     for (const f of LIST_FIELDS) next[f] = addNew(old[f], u[f] ?? []);
+    if (u.ties) next.ties = mergeTies(old.ties, u.ties);
     // Never take over a name that already belongs to someone else's card.
     if (u.newName && !result.some((c) => norm(c.name) === norm(u.newName!))) {
       next.aliases = addNew(next.aliases, [old.name]);
@@ -158,13 +207,14 @@ function moments(history: string[]): string {
   return [...history.slice(0, FIRST_MOMENTS), "(…)", ...history.slice(-LAST_MOMENTS)].join(" | ");
 }
 
-export function fullCard(c: Character, withKnows = true): string {
+export function fullCard(c: Character, withKnows = true, withBonds = false): string {
   const lines: [string, string | undefined][] = [
     ["Also called", c.aliases.join(", ")],
     ["Who", c.who],
     ["Born", c.born],
     ["Died", c.died],
     ["Family", c.family],
+    ["Ties", withBonds ? c.ties?.map((t) => `${t.kind} ${t.to}${t.what && ` (${t.what})`}`).join(" | ") : ""],
     ["Look and voice", c.look],
     ["Nature", c.nature],
     ["Wants", c.wants],
@@ -181,12 +231,12 @@ function shortCard(c: Character): string {
 }
 
 /** The characters as the AI reads them: full cards for those named, a line for the rest. */
-export function describeCharacters(cards: Character[], named: number[], maxFull = MAX_FULL_CARDS, inScene?: string[]): string {
+export function describeCharacters(cards: Character[], named: number[], maxFull = MAX_FULL_CARDS, inScene?: string[], withBonds = false): string {
   if (cards.length === 0) return "(no one recorded yet)";
   const full = named.slice(0, maxFull);
   const rest = cards.filter((_, i) => !full.includes(i)).reverse();
   return [
-    ...full.map((i) => fullCard(cards[i], !inScene || inScene.includes(cards[i].name))),
+    ...full.map((i) => fullCard(cards[i], !inScene || inScene.includes(cards[i].name), withBonds)),
     rest.length ? `### Others in the story\n${rest.slice(0, MAX_LINES).map(shortCard).join("\n")}` : "",
     rest.length > MAX_LINES ? `Also met long ago: ${rest.slice(MAX_LINES).map((c) => c.name).join(", ")}` : "",
   ]

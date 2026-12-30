@@ -16,7 +16,8 @@ import { forget } from "./edits";
 import { namingNote } from "./names";
 import { playerWord, splitAnswer, withOocReminder } from "./ooc";
 import { FEELINGS_RULE, NATURE_FIELD, REACTION_REMINDER, REACTION_RULES, STANDING_FIELD } from "./reactions";
-import { PRESENT_FORMAT, WITNESS_RULES, sceneFor } from "./witnesses";
+import { PLACE_FORMAT, PRESENT_FORMAT, WITNESS_RULES, sceneFor } from "./witnesses";
+import { TIES_FIELD } from "./ties";
 import { SPEAKER_FORMAT } from "./speakers";
 import { paint } from "./painter";
 import { PACE_GUIDANCE } from "./types";
@@ -47,6 +48,7 @@ const characterSchema = z.object({
   knows: z.array(z.string()),
   lastSeen: z.string(),
   family: z.string().optional(),
+  ties: z.array(z.object({ to: z.string(), kind: z.enum(["love", "friend", "hate", "owes", "family", "works for"]), what: z.string() })).optional(),
   born: z.string().optional(),
   died: z.string().optional(),
 });
@@ -212,6 +214,8 @@ ${SPEAKER_FORMAT}
 
 ${PRESENT_FORMAT}
 
+${PLACE_FORMAT}
+
 THE NEWEST MESSAGE starts with notes from the app: cards of the people in the scene, open matters, secrets and favours, and the player's word, which outranks everything here. They are for you alone. The player's own message follows them.
 
 ${pastSection(setup.past)}PERSISTENT WORLD STATE (canonical — treat as truth, do not contradict; it can lag a few turns behind, so where the latest messages show newer dates, amounts or events, the messages win. Never apply a transaction twice):
@@ -251,7 +255,7 @@ function turnNotes(data: z.infer<typeof turnInputSchema>): string {
     REACTION_REMINDER,
     namingNote(),
     playerWord(data.rulings, data.corrections),
-    "END YOUR REPLY as the format says, also where earlier replies here lack a part: a horizontal rule, the **Ledger** block with its sums, a horizontal rule, the three suggestions, and the Present line. In the scene, every spoken line has its [[name|w]] or [[name|m]] mark right before the quotation mark.",
+    "END YOUR REPLY as the format says, also where earlier replies here lack a part: a horizontal rule, the **Ledger** block with its sums, a horizontal rule, the three suggestions, the Place line, and the Present line. In the scene, every spoken line has its [[name|w]] or [[name|m]] mark right before the quotation mark.",
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -321,6 +325,7 @@ const characterUpdates = {
       },
       lastSeen: { type: "string", description: "Where and when the player last saw them" },
       family: { type: "string", description: "Complete list of known family ties, e.g. 'son of Marta Vogel, married to Lena'" },
+      ties: TIES_FIELD,
       born: { type: "string", description: "Birth year or age with date, only if stated" },
       died: { type: "string", description: "When and how they died, only if they did" },
     },
@@ -469,7 +474,7 @@ Era: ${data.setup.era}. Setting: ${data.setup.setting}`,
         {
           role: "user",
           content: `CARDS SO FAR:
-${describeCharacters(data.characters, namedIn(data.characters, transcript), Infinity)}
+${describeCharacters(data.characters, namedIn(data.characters, transcript), Infinity, undefined, true)}
 
 KNOWN RELATIONSHIPS:
 ${data.relationships.map((r) => `- ${r.label}: ${r.value}`).join("\n") || "(none)"}
@@ -529,7 +534,7 @@ ${openBoxesRule(data.setup)}${data.setup.past ? CONTINUED_RULE : ""}- Never inve
 ${JSON.stringify({ ...data.world, characters: undefined, matters: undefined, leverage: undefined })}
 
 CHARACTER CARDS (full for people named in the new transcript):
-${describeCharacters(data.world.characters, namedIn(data.world.characters, transcript), Infinity)}
+${describeCharacters(data.world.characters, namedIn(data.world.characters, transcript), Infinity, undefined, true)}
 
 ${dealingsForRecord(data.world.matters, data.world.leverage)}
 

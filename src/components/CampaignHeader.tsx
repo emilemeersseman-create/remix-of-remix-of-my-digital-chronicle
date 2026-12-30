@@ -6,6 +6,7 @@ import { FamilyLine } from "@/components/FamilyLine";
 import { NarratorMenu } from "@/components/NarratorMenu";
 import { SoundMenu } from "@/components/SoundMenu";
 import { StoryAiMenu } from "@/components/StoryAiMenu";
+import { album } from "@/lib/album";
 import { asTree } from "@/lib/branches";
 import { campaignFile, normalize, storage } from "@/lib/storage";
 
@@ -21,6 +22,8 @@ interface Props {
   onLoaded: () => void;
   panel: Panel;
   onPanel: (panel: Panel) => void;
+  /** Open the album, map and relationship web. */
+  onBook: () => void;
 }
 
 /** What is open beside the story. */
@@ -42,7 +45,7 @@ function safeFilename(title: string) {
   return `chronicle-${base || "campaign"}.json`;
 }
 
-export function CampaignHeader({ campaign, allCampaigns, onSwitch, onNew, onDelete, onUpdate, onChange, onLoaded, panel, onPanel }: Props) {
+export function CampaignHeader({ campaign, allCampaigns, onSwitch, onNew, onDelete, onUpdate, onChange, onLoaded, panel, onPanel, onBook }: Props) {
   const [open, setOpen] = useState(false);
   const [family, setFamily] = useState(false);
   const [paceOpen, setPaceOpen] = useState(false);
@@ -50,8 +53,8 @@ export function CampaignHeader({ campaign, allCampaigns, onSwitch, onNew, onDele
 
   const currentPace = PACE_OPTIONS.find((p) => p.id === campaign.setup.pace) ?? PACE_OPTIONS[1];
 
-  const exportCampaign = () => {
-    const blob = new Blob([campaignFile(campaign)], {
+  const exportCampaign = async () => {
+    const blob = new Blob([campaignFile(await album.pack(campaign))], {
       type: "application/json;charset=utf-8",
     });
     downloadBlob(blob, safeFilename(campaign.title));
@@ -63,6 +66,7 @@ export function CampaignHeader({ campaign, allCampaigns, onSwitch, onNew, onDele
       if (!parsed || typeof parsed !== "object" || !parsed.setup || !Array.isArray(parsed.messages)) {
         throw new Error("Not a campaign file");
       }
+      await album.unpack(parsed);
       const imported: Campaign = {
         id: typeof parsed.id === "string" && parsed.id ? parsed.id : crypto.randomUUID(),
         title: typeof parsed.title === "string" && parsed.title ? parsed.title : "Imported Chronicle",
@@ -82,6 +86,7 @@ export function CampaignHeader({ campaign, allCampaigns, onSwitch, onNew, onDele
         narrator: parsed.narrator,
         voices: parsed.voices,
         places: parsed.places,
+        paintings: Array.isArray(parsed.paintings) ? parsed.paintings : undefined,
         drawnPlaces: parsed.drawnPlaces,
         form: parsed.form,
         origin: parsed.origin,
@@ -121,6 +126,13 @@ export function CampaignHeader({ campaign, allCampaigns, onSwitch, onNew, onDele
             {p === "ledger" ? "Ledger" : "Ask"}
           </button>
         ))}
+        <button
+          onClick={onBook}
+          title="Your painted scenes, the places you have been, and who is bound to whom"
+          className="min-h-10 rounded border border-border px-3.5 text-[13px] text-foreground hover:border-gold hover:text-gold"
+        >
+          Album, map, people
+        </button>
         <div className="relative">
           <button
             onClick={() => setPaceOpen((o) => !o)}
@@ -210,7 +222,7 @@ export function CampaignHeader({ campaign, allCampaigns, onSwitch, onNew, onDele
             <div className="mt-2 border-t border-border pt-2">
               {(
                 [
-                  ["Save this chronicle to a file", exportCampaign],
+                  ["Save this chronicle to a file", () => void exportCampaign()],
                   ["Load a chronicle from a file…", () => fileInputRef.current?.click()],
                 ] as const
               ).map(([label, act]) => (
