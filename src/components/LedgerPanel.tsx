@@ -1,11 +1,11 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Face } from "@/components/Face";
+import { facesNow } from "@/lib/feelings";
 import { moodOf } from "@/lib/mood";
 import { PortraitDialog } from "@/components/PortraitDialog";
 import { AddItem, Editable, Heading, type Box } from "@/components/MemoryEditor";
 import { DealingsLists } from "@/components/DealingsLists";
 import { applyEdit, type Edit } from "@/lib/edits";
-import { portraitOf } from "@/lib/portraits";
 import type { Campaign, Character, GenerationEntry, LedgerEntry, Leverage } from "@/lib/types";
 
 interface Props {
@@ -64,6 +64,7 @@ type LineList = "keyFacts" | "chronicle";
 /** Everything the AI remembers about the campaign, all of it open to correction. */
 export function LedgerPanel({ campaign, locked, onChange, onUse }: Props) {
   const { world } = campaign;
+  const faceOf = useMemo(() => facesNow(campaign), [campaign]);
   /** Whose portrait is open. */
   const [face, setFace] = useState<string | null>(null);
   const edit = (e: Edit) => onChange((c) => applyEdit(c, e));
@@ -286,7 +287,7 @@ export function LedgerPanel({ campaign, locked, onChange, onUse }: Props) {
               >
                 <Face
                   name={c.name}
-                  portrait={portraitOf(campaign, c.name)}
+                  portrait={faceOf(c.name)}
                   size={40}
                   mood={moodOf(c.standing)}
                   className="hover:border-gold"

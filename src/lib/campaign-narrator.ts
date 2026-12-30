@@ -53,7 +53,8 @@ export function narratorOf(c: Pick<Campaign, "world" | "portraits" | "narrator" 
 } | null {
   if (!c.narrator) return null;
   const { name, voice, image: ownImage, lips } = c.narrator;
-  const image = ownImage ?? portraitOf(c, name)?.image;
+  const portrait = portraitOf(c, name);
+  const image = ownImage ?? portrait?.image;
   // Where the lips are only counts for the picture they were found in.
   const mouth = image && lips?.of === pictureMark(image) ? lips.mouth : undefined;
   return {
@@ -61,7 +62,9 @@ export function narratorOf(c: Pick<Campaign, "world" | "portraits" | "narrator" 
     voice,
     chosen: c.voices?.[name.trim().toLowerCase()],
     own: !!ownImage,
-    face: image ? { kind: "photo", image, mouth } : null,
+    face: image
+      ? { kind: "photo", image, mouth, moods: ownImage ? undefined : portrait?.moods }
+      : null,
   };
 }
 

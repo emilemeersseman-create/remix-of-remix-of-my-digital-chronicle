@@ -6,10 +6,10 @@ import { Face } from "@/components/Face";
 import { usePainting } from "@/lib/album";
 import { atlasOf, type Spot, type Town } from "@/lib/atlas";
 import { namedCard } from "@/lib/characters";
+import { facesNow } from "@/lib/feelings";
 import { MOODS, moodOf } from "@/lib/mood";
 import { recordAt } from "@/lib/paintings";
 import { paintedPlace } from "@/lib/places";
-import { portraitOf } from "@/lib/portraits";
 import type { Place } from "@/lib/scene";
 import type { Campaign, Painting } from "@/lib/types";
 
@@ -64,6 +64,7 @@ interface Props {
 /** Everywhere the story has been. Pressing a place shows who was met there. */
 export function PlacesMap({ campaign, onGoTo }: Props) {
   const atlas = useMemo(() => atlasOf(campaign), [campaign]);
+  const faceOf = useMemo(() => facesNow(campaign), [campaign]);
   const [chosen, setChosen] = useState(atlas.here);
   const spots = new Map(atlas.spots.map((s) => [s.id, s]));
   const here = spots.get(atlas.here ?? "");
@@ -192,7 +193,7 @@ export function PlacesMap({ campaign, onGoTo }: Props) {
                 const mood = moodOf(card?.standing);
                 return (
                   <li key={name} className="flex items-center gap-3">
-                    <Face name={name} portrait={portraitOf(campaign, name)} size={44} mood={mood} />
+                    <Face name={name} portrait={faceOf(name)} size={44} mood={mood} />
                     <span className="min-w-0">
                       <span className="block break-words font-serif text-lg leading-tight text-foreground">{name}</span>
                       <span className="line-clamp-2 text-[13px] leading-snug text-muted-foreground">

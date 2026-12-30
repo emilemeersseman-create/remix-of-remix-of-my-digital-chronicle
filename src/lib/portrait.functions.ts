@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { askStory } from "./gateway";
+import { moodsPrompt } from "./mood-sheet";
 import { paintPrompt } from "./painter";
 import { readMouth } from "./talking-photo";
 
@@ -26,6 +27,23 @@ export const paintPortrait = createServerFn({ method: "POST" })
       ].join("\n\n"),
       gatewayKey(),
     ),
+  );
+
+/**
+ * Paint one face in six moods, in one picture that the app cuts up (`mood-sheet.ts`). That costs
+ * little more than one portrait. Same rule: only when the player asks.
+ */
+export const paintMoods = createServerFn({ method: "POST" })
+  .inputValidator((d: unknown) =>
+    z
+      .object({ face: z.string().startsWith("data:image/").max(2_000_000), flirty: z.boolean() })
+      .parse(d),
+  )
+  .handler(({ data }) =>
+    paintPrompt(moodsPrompt(data.flirty), gatewayKey(), {
+      faces: [{ name: "the character", image: data.face }],
+      size: "1536x1024",
+    }),
   );
 
 /** Paint the narrator. Same rule: only when the player asks. */

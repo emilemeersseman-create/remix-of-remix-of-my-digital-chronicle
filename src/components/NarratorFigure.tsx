@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { BigPicture } from "@/components/BigPicture";
 import { DrawnNarrator } from "@/components/DrawnNarrator";
@@ -8,6 +8,7 @@ import { TalkingPhoto } from "@/components/TalkingPhoto";
 import { narratorOf, withLips } from "@/lib/campaign-narrator";
 import { fullName, rolesOf } from "@/lib/cast";
 import { findFace } from "@/lib/face-finder";
+import { inMood, isChild, moodNow } from "@/lib/feelings";
 import { narrator, useNarrator } from "@/lib/narrator";
 import { setNarratorFace, useNarratorFace, type NarratorFace } from "@/lib/narrator-face";
 import { pictureMark } from "@/lib/picture-mark";
@@ -17,6 +18,30 @@ import type { Campaign, Speaker } from "@/lib/types";
 
 /** Pictures that were already searched for lips and eyes, or are being searched now. */
 const looked = new Set<string>();
+
+const FADE = 450;
+
+/** Lets one picture turn into the next, for when the mood changes. */
+function Fading({ image, children }: { image: string; children: ReactNode }) {
+  const [under, setUnder] = useState(image);
+  useEffect(() => {
+    const timer = setTimeout(() => setUnder(image), FADE);
+    return () => clearTimeout(timer);
+  }, [image]);
+  return (
+    <div className="relative h-full w-full">
+      {under !== image && (
+        <img src={under} alt="" className="absolute inset-0 block h-full w-full object-cover" />
+      )}
+      <div
+        key={image}
+        className={`relative h-full w-full ${under !== image ? "face-turning" : ""}`}
+      >
+        {children}
+      </div>
+    </div>
+  );
+}
 
 /** The narrator's picture in candlelight. */
 export function NarratorPicture({ face }: { face: NarratorFace }) {
@@ -28,10 +53,14 @@ export function NarratorPicture({ face }: { face: NarratorFace }) {
       <div className="narrator-breath h-full w-full">
         {face.kind === "drawn" ? (
           <DrawnNarrator />
-        ) : face.mouth ? (
-          <TalkingPhoto image={face.image} mouth={face.mouth} />
         ) : (
-          <img src={face.image} alt="" className="block h-full w-full object-cover" />
+          <Fading image={face.image}>
+            {face.mouth ? (
+              <TalkingPhoto image={face.image} mouth={face.mouth} />
+            ) : (
+              <img src={face.image} alt="" className="block h-full w-full object-cover" />
+            )}
+          </Fading>
         )}
       </div>
     </div>
@@ -116,12 +145,21 @@ export function NarratorFigure({ campaign, onChange, latest, compact }: Props) {
   const speaking = useNarrator((s) => s.speakingId !== null);
   const [choosing, setChoosing] = useState(false);
 
+  // The face follows what is read. In between, a character looks the way they feel now.
+  const told = useNarrator((s) => (s.speaker === null ? s.feeling : null));
+  const who = person?.name;
+  const resting = useMemo(() => (who ? moodNow(campaign, who) : null), [campaign, who]);
+  const feeling = told === "flirty" && who && isChild(campaign, who) ? null : told;
+  const shown = pictured ? inMood(pictured, feeling ?? resting) : face;
+
   const button = (
     <button
       type="button"
       disabled={!speaking && !latest}
       onClick={() =>
-        speaking ? narrator.stop() : latest && void narrator.play(latest.id, latest.text, latest.speakers)
+        speaking
+          ? narrator.stop()
+          : latest && void narrator.play(latest.id, latest.text, latest.speakers)
       }
       className="min-h-10 whitespace-nowrap rounded border border-gold px-4 text-sm text-gold hover:bg-gold/10 disabled:opacity-50"
     >
@@ -150,8 +188,8 @@ export function NarratorFigure({ campaign, onChange, latest, compact }: Props) {
             : "h-[min(21rem,42vh)] overflow-hidden rounded border border-border"
         }
       >
-        {face ? (
-          <NarratorView face={face} name={person?.name} />
+        {shown ? (
+          <NarratorView face={shown} name={person?.name} />
         ) : (
           <div className="flex h-full items-center justify-center bg-secondary/40">
             <Face name={person?.name ?? ""} size={compact ? 52 : 160} />

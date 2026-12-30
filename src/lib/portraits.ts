@@ -1,7 +1,7 @@
 import { namedCard } from "./characters";
 import { loadForPortrait } from "./pictures";
 import { squarePicture, type Crop } from "./square";
-import type { Campaign, Portrait, WorldState } from "./types";
+import type { Campaign, MoodPictures, Portrait, WorldState } from "./types";
 
 /** Small enough to keep inside the campaign, so portraits come along in backups, files and "what if" paths. */
 const SIZE = 448;
@@ -28,6 +28,22 @@ export function withPortrait(c: Campaign, name: string, portrait: Portrait | nul
   for (const n of namesOf(c.world, name)) delete portraits[n];
   if (portrait) portraits[norm(name)] = portrait;
   return { ...c, portraits };
+}
+
+/** Give someone other moods, unless the face they belong to was changed in the meantime. */
+export function withMoods(
+  c: Campaign,
+  name: string,
+  face: string,
+  change: (moods: MoodPictures) => MoodPictures,
+): Campaign {
+  const portrait = portraitOf(c, name);
+  if (portrait?.image !== face) return c;
+  const moods = change(portrait.moods ?? {});
+  return withPortrait(c, name, {
+    ...portrait,
+    moods: Object.keys(moods).length > 0 ? moods : undefined,
+  });
 }
 
 export async function portraitFrom(

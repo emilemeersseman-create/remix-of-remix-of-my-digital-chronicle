@@ -63,7 +63,7 @@ const speechSynthesis = {
   },
 };
 Object.assign(globalThis, { window: { speechSynthesis }, SpeechSynthesisUtterance: Utterance });
-const { narrator, narratorState } = await import("./narrator");
+const { narrator, narratorState, onNarrator } = await import("./narrator");
 
 const TEXT = "The rain fell on the quay.\nClara waited at the door.\nNobody came.";
 async function read() {
@@ -196,4 +196,15 @@ test("a whispered line is softer and a shouted one louder, also when the narrato
   narrator.configure({ acted: false });
   expect(await volumes()).toHaveLength(1);
   narrator.configure({ cast: true, acted: true });
+});
+
+test("the feeling in what is heard is known while it is heard", async () => {
+  const text = 'Clara weeps in the hall.\n\n"Get out!" she shouts.\n\nThe door closes.';
+  const heard: unknown[] = [];
+  const stop = onNarrator(() => heard.push(narratorState().feeling));
+  await narrator.play("m", text, [{ at: text.indexOf('"'), name: "Clara" }]);
+  for (let i = 0; i < 800 && narratorState().speakingId; i++)
+    await new Promise((r) => setTimeout(r, 5));
+  stop();
+  expect(heard.filter((f, i) => f !== heard[i - 1])).toEqual([null, "sad", "angry", null]);
 });

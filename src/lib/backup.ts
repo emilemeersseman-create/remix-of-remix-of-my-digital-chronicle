@@ -1,10 +1,19 @@
 import { useSyncExternalStore } from "react";
 import { albumDb, browserDb } from "./browser-db";
 import { backupName, newestBackups, oldBackups, oldSetupBackups, setupBackupName, setupBackups } from "./backup-files";
-import { isNarratorFile, narratorFile, narratorFileName, narratorFromFile, type PicturedFace } from "./narrator-file";
+import { ALL_MOODS } from "./feelings";
+import {
+  isNarratorFile,
+  moodFileName,
+  moodOfFile,
+  narratorFile,
+  narratorFileName,
+  narratorFromFile,
+  type PicturedFace,
+} from "./narrator-file";
 import { WORDS } from "./ready-made";
 import { isEmpty, keptFromFile, missingFrom, startingPoints, type Kept } from "./starting-points";
-import type { Campaign } from "./types";
+import type { Campaign, FaceMood, MoodPicture } from "./types";
 
 // Folder access exists in Edge and Chrome on a computer, and is not in TypeScript's types yet.
 type Access = { mode: "readwrite" };
@@ -269,21 +278,37 @@ export const backup = {
   /** Save the narrator's picture. Both apps can load it, and it stays until the player deletes the file. */
   async saveNarrator(face: PicturedFace) {
     if (!folder) throw new Error("no backup folder");
-    await writeFile(folder, narratorFileName(face), new Blob([narratorFile(face)], { type: "image/jpeg" }));
+    const jpeg = (f: PicturedFace) => new Blob([narratorFile(f)], { type: "image/jpeg" });
+    await writeFile(folder, narratorFileName(face), jpeg(face));
+    for (const mood of ALL_MOODS) {
+      const picture = face.moods?.[mood];
+      const name = moodFileName(face, mood);
+      if (picture) await writeFile(folder, name, jpeg({ kind: picture.from === "painted" ? "painted" : "photo", image: picture.image, mouth: picture.mouth } as PicturedFace));
+      // A mood that was removed must not come back with the next load.
+      else await folder.removeEntry(name).catch(() => {});
+    }
   },
 
   /** The narrators' pictures in the folder, newest first. */
   async narrators(): Promise<SavedNarrator[]> {
     if (!folder) throw new Error("no backup folder");
     const found: (SavedNarrator & { at: number })[] = [];
+    const moods: { of: string; mood: FaceMood; picture: MoodPicture }[] = [];
     for (const name of (await namesIn(folder)).filter(isNarratorFile)) {
       try {
         const file = await (await folder.getFileHandle(name)).getFile();
         const face = narratorFromFile(new Uint8Array(await file.arrayBuffer()));
-        if (face) found.push({ name, face, at: file.lastModified });
+        const part = moodOfFile(name);
+        if (face && part)
+          moods.push({ ...part, picture: { image: face.image, from: face.kind === "painted" ? "painted" : "uploaded", mouth: face.mouth } });
+        else if (face) found.push({ name, face, at: file.lastModified });
       } catch (e) {
         console.error(`${name} could not be read:`, e);
       }
+    }
+    for (const { of, mood, picture } of moods) {
+      const face = found.find((f) => f.name === of)?.face;
+      if (face) face.moods = { ...face.moods, [mood]: picture };
     }
     return found.sort((a, b) => b.at - a.at);
   },

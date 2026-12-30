@@ -1,6 +1,7 @@
 import { pictureMark } from "./picture-mark";
 import type { NarratorFace } from "./narrator-face";
 import type { Mouth } from "./talking-photo";
+import type { FaceMood } from "./types";
 
 export type PicturedFace = Exclude<NarratorFace, { kind: "drawn" }>;
 
@@ -59,5 +60,15 @@ export function narratorFromFile(file: Uint8Array): PicturedFace | null {
 /** The same picture always gets the same name, so saving it twice leaves one file. */
 export const narratorFileName = (face: PicturedFace): string =>
   `narrator-${pictureMark(face.image)}.jpg`;
+
+/** A mood of a narrator is a file of its own, named after the normal picture. */
+export const moodFileName = (face: PicturedFace, mood: FaceMood): string =>
+  narratorFileName(face).replace(/jpg$/, `${mood}.jpg`);
+
+/** The narrator's file and the mood that a file with a mood belongs to, or null for any other file. */
+export function moodOfFile(name: string): { of: string; mood: FaceMood } | null {
+  const m = /^(narrator-.*)\.(happy|sad|angry|afraid|flirty)\.jpg$/i.exec(name);
+  return m && { of: `${m[1]}.jpg`, mood: m[2].toLowerCase() as FaceMood };
+}
 
 export const isNarratorFile = (name: string) => /^narrator-.*\.jpe?g$/i.test(name);

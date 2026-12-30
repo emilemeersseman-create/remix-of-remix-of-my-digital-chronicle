@@ -221,6 +221,12 @@
   50% { transform: scale(1.032) translateY(-0.25%); }
 }
 
+/* One mood turns into the next. */
+.face-turning { animation: face-turning 450ms ease-out both; }
+@keyframes face-turning {
+  from { opacity: 0; }
+}
+
 /* Faces: the ring shows the mood, and glows while someone speaks. */
 .face-mood {
   box-shadow: 0 0 12px -1px color-mix(in oklab, var(--mood) 65%, transparent);

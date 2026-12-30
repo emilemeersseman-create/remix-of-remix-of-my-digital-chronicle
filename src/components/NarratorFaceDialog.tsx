@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
+import { MoodPictures } from "@/components/MoodPictures";
 import { PictureCropper } from "@/components/PictureCropper";
 import { NarratorView } from "@/components/NarratorFigure";
 import { Button } from "@/components/ui/button";
@@ -7,6 +8,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { Face } from "@/components/Face";
 import { VoiceSelect } from "@/components/VoiceSelect";
 import { whyFailed } from "@/lib/ai-errors";
+import { isChild } from "@/lib/feelings";
 import { findFace } from "@/lib/face-finder";
 import { backup, useBackup, type SavedNarrator } from "@/lib/backup";
 import {
@@ -18,9 +20,14 @@ import {
 } from "@/lib/campaign-narrator";
 import { withVoice } from "@/lib/cast";
 import { narrator, useNarrator } from "@/lib/narrator";
-import { setNarratorFace, useNarratorFace, type NarratorFace } from "@/lib/narrator-face";
+import {
+  setNarratorFace,
+  setNarratorMoods,
+  useNarratorFace,
+  type NarratorFace,
+} from "@/lib/narrator-face";
 import { findMouth, paintNarrator, paintPortrait } from "@/lib/portrait.functions";
-import { personForPainter } from "@/lib/portraits";
+import { personForPainter, withMoods } from "@/lib/portraits";
 import { languageOf } from "@/lib/speech";
 import { squarePicture, type Crop } from "@/lib/square";
 import { USUAL_MOUTH, type Mouth } from "@/lib/talking-photo";
@@ -375,6 +382,31 @@ export function NarratorFaceDialog({ campaign, onChange, onClose }: Props) {
             </Button>
           )}
         </div>
+        {pictured &&
+          (person?.own ? (
+            <p className="border-t border-border pt-4 text-sm text-muted-foreground">
+              {person.name} has moods only with the picture from the story, not with this separate one.
+            </p>
+          ) : (
+            <MoodPictures
+              image={pictured.image}
+              moods={pictured.moods}
+              child={!!person && isChild(campaign, person.name)}
+              disabled={working}
+              onBusy={setWorking}
+              onChange={(change) => {
+                if (person)
+                  onChange((c) => withMoods(c, person.name, pictured.image, change));
+                else
+                  void setNarratorMoods(pictured.image, change).catch((e) => {
+                    console.error("the narrator's moods were not kept:", e);
+                    setError(
+                      "This browser could not keep the moods, so they are gone when you close the page.",
+                    );
+                  });
+              }}
+            />
+          ))}
         <div className="space-y-3 border-t border-border pt-4">
           <p className="text-sm text-muted-foreground">
             {folders

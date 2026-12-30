@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { browserDb } from "./browser-db";
 import type { Mouth } from "./talking-photo";
+import type { MoodPictures } from "./types";
 
 /**
  * The narrator's face: the app's own drawing, a face the AI made up, or a
@@ -9,8 +10,8 @@ import type { Mouth } from "./talking-photo";
  */
 export type NarratorFace =
   | { kind: "drawn" }
-  | { kind: "painted"; image: string; mouth: Mouth }
-  | { kind: "photo"; image: string; mouth?: Mouth };
+  | { kind: "painted"; image: string; mouth: Mouth; moods?: MoodPictures }
+  | { kind: "photo"; image: string; mouth?: Mouth; moods?: MoodPictures };
 
 const KEY = "narratorFace";
 const DRAWN: NarratorFace = { kind: "drawn" };
@@ -39,6 +40,15 @@ function start() {
 export async function setNarratorFace(next: NarratorFace): Promise<void> {
   show(next);
   await browserDb.put("settings", KEY, next);
+}
+
+/** Give the face other moods, unless it was changed in the meantime. */
+export async function setNarratorMoods(
+  image: string,
+  change: (moods: MoodPictures) => MoodPictures,
+): Promise<void> {
+  if (face.kind === "drawn" || face.image !== image) return;
+  await setNarratorFace({ ...face, moods: change(face.moods ?? {}) });
 }
 
 export function useNarratorFace(): NarratorFace {

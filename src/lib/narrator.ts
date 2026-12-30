@@ -10,6 +10,7 @@ import {
   type OwnVoice,
   type Spoken,
 } from "@/lib/own-voices";
+import { faceFor, toneOf } from "@/lib/feelings";
 import { deliveriesOf, readPieces, signQuotes } from "@/lib/speakers";
 import {
   languageOf,
@@ -21,7 +22,7 @@ import {
   type Gender,
   type Language,
 } from "@/lib/speech";
-import type { Delivery, Speaker } from "@/lib/types";
+import type { Delivery, FaceMood, Speaker } from "@/lib/types";
 
 // One shared narrator for the whole app, using the browser's voices and, if the
 // player switched them on, the player's own (own-voices.ts).
@@ -47,6 +48,8 @@ interface NarratorState extends NarratorSettings {
   speakingId: string | null;
   /** The character who is speaking now, or null while the narrator reads. */
   speaker: string | null;
+  /** The feeling in what is heard now, for the face of whoever speaks. */
+  feeling: FaceMood | null;
   error: { id: string; text: string } | null;
   voices: SpeechSynthesisVoice[];
   /** Whether the player's own voices were found. */
@@ -68,6 +71,7 @@ const SERVER_STATE: NarratorState = {
   ...DEFAULTS,
   speakingId: null,
   speaker: null,
+  feeling: null,
   error: null,
   voices: [],
   ownStatus: "off",
@@ -187,6 +191,7 @@ interface Part {
   /** How it is said, when that is not in a normal voice. */
   say?: Delivery;
   speaker: string | null;
+  feeling: FaceMood | null;
 }
 
 /** Waiting times before the same voice is tried again. */
@@ -212,6 +217,10 @@ function speak(
   /** Voices that were given up on. */
   const lost = new Set<SpeechSynthesisVoice>();
   const voiceFor = (part: Part) => part.voices.find((v) => !lost.has(v)) ?? part.voices[0];
+
+  const showSpeaker = ({ speaker, feeling }: Part) => {
+    if (state.speaker !== speaker || state.feeling !== feeling) set({ speaker, feeling });
+  };
 
   const begin = () => {
     const mine = ++round;
@@ -265,7 +274,7 @@ function speak(
       if (left.length > 0) return true;
       clearTimeout(watch);
       queue = [];
-      set({ speakingId: null, speaker: null });
+      set({ speakingId: null, speaker: null, feeling: null });
       return false;
     };
 
@@ -287,7 +296,7 @@ function speak(
           if (!active()) return;
           clearTimeout(watch);
           ownSpeaking = true;
-          if (state.speaker !== part.speaker) set({ speaker: part.speaker });
+          showSpeaker(part);
           if (following) ask(following);
         })
         .then(
@@ -315,7 +324,7 @@ function speak(
         clearTimeout(watch);
         soundSince = performance.now();
         word = null;
-        if (state.speaker !== part.speaker) set({ speaker: part.speaker });
+        showSpeaker(part);
       };
       utterance.onboundary = (event) => {
         if (!active() || event.name === "sentence") return;
@@ -350,7 +359,7 @@ export const narrator = {
     silence();
     hushOwn();
     if (supported()) window.speechSynthesis.cancel();
-    if (state.speakingId) set({ speakingId: null, speaker: null });
+    if (state.speakingId) set({ speakingId: null, speaker: null, feeling: null });
   },
 
   async play(id: string, markdown: string, speakers: Speaker[] = []) {
@@ -376,10 +385,11 @@ export const narrator = {
       narrator.stop();
       set({ error: { id, text } });
     };
-    const says = state.acted ? deliveriesOf(markdown, speakers) : [];
+    const told = deliveriesOf(markdown, speakers);
+    const says = state.acted ? told : [];
     // When the narrator reads everything, only the lines said in another way are set apart.
     const apart = speakers
-      .map((speaker, i) => ({ speaker, say: says[i] }))
+      .map((speaker, i) => ({ speaker, say: says[i], feeling: faceFor(told[i]) }))
       .filter(({ say }) => state.cast || say);
     const text = spokenText(stripLedger(signQuotes(markdown, apart.map((a) => a.speaker))));
     const best = (language: Language, preferred: string | null) => {
@@ -416,6 +426,7 @@ export const narrator = {
         pitch: theirs?.pitch ?? 1,
         say: speaker === null ? undefined : apart[speaker].say,
         speaker: theirs ? name : null,
+        feeling: speaker === null ? toneOf(chunk) : apart[speaker].feeling,
       }));
     });
     if (parts.length === 0) {
@@ -445,7 +456,7 @@ export const narrator = {
   sample(voice: SpeechSynthesisVoice, text: string) {
     narrator.stop();
     set({ speakingId: "sample", error: null });
-    speak([{ text, voices: [voice], pitch: 1, speaker: null }], run, (message) => {
+    speak([{ text, voices: [voice], pitch: 1, speaker: null, feeling: null }], run, (message) => {
       narrator.stop();
       set({ error: { id: "sample", text: message } });
     });

@@ -6,8 +6,8 @@ import { Button } from "@/components/ui/button";
 import { whyFailed } from "@/lib/ai-errors";
 import { withTies } from "@/lib/characters";
 import { applyEdit } from "@/lib/edits";
+import { facesNow } from "@/lib/feelings";
 import { MOODS } from "@/lib/mood";
-import { portraitOf } from "@/lib/portraits";
 import { findTies } from "@/lib/ties.functions";
 import { RECENT } from "@/lib/undo";
 import { cardsForTies, mostImportant, spread, webOf, type Bond } from "@/lib/web";
@@ -39,6 +39,7 @@ export function RelationshipWeb({ campaign, locked, onChange }: Props) {
   const [everyone, setEveryone] = useState(false);
   const shown = useMemo(() => (everyone ? web : mostImportant(web, FEW)), [web, everyone]);
   const layout = useMemo(() => spread(shown), [shown]);
+  const faceOf = useMemo(() => facesNow(campaign), [campaign]);
   const [chosen, setChosen] = useState<string | null>(null);
   const [looking, setLooking] = useState(false);
   const [note, setNote] = useState("");
@@ -213,7 +214,7 @@ export function RelationshipWeb({ campaign, locked, onChange }: Props) {
               >
                 <Face
                   name={card.name}
-                  portrait={portraitOf(campaign, card.name)}
+                  portrait={faceOf(card.name)}
                   size={FACE}
                   mood={mood}
                   className={`group-hover:brightness-110 ${card.died ? "grayscale" : ""}`}
@@ -238,7 +239,7 @@ export function RelationshipWeb({ campaign, locked, onChange }: Props) {
         {person ? (
           <>
             <div className="flex items-center gap-4">
-              <Face name={person.card.name} portrait={portraitOf(campaign, person.card.name)} size={80} mood={person.mood} />
+              <Face name={person.card.name} portrait={faceOf(person.card.name)} size={80} mood={person.mood} />
               <div className="min-w-0">
                 <h3 className="break-words text-2xl font-medium leading-tight text-foreground">{person.card.name}</h3>
                 {person.card.died && <p className="text-sm text-muted-foreground">Died {person.card.died}</p>}

@@ -205,7 +205,21 @@ export interface Checkpoint {
 export interface Portrait {
   image: string;
   from: "painted" | "uploaded";
+  /** The same face in other moods. `image` is the neutral one. */
+  moods?: MoodPictures;
 }
+
+/** What a face can show besides its normal look. */
+export type FaceMood = "happy" | "sad" | "angry" | "afraid" | "flirty";
+
+export interface MoodPicture {
+  image: string;
+  from: "painted" | "uploaded";
+  /** Where the lips and eyes are, for when this face narrates. */
+  mouth?: Mouth;
+}
+
+export type MoodPictures = Partial<Record<FaceMood, MoodPicture>>;
 
 /** A character who narrates the campaign instead of the app's own narrator. */
 export interface CharacterNarrator {

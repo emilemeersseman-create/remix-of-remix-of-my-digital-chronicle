@@ -1,10 +1,10 @@
-import { memo, useState } from "react";
+import { memo, useMemo, useState } from "react";
 import { Face } from "@/components/Face";
 import { PortraitDialog } from "@/components/PortraitDialog";
 import { namedCard } from "@/lib/characters";
+import { facesNow } from "@/lib/feelings";
 import { MOODS, moodOf } from "@/lib/mood";
 import { useNarrator } from "@/lib/narrator";
-import { portraitOf } from "@/lib/portraits";
 import { presentNow } from "@/lib/witnesses";
 import type { Campaign } from "@/lib/types";
 
@@ -16,6 +16,8 @@ interface Props {
 /** Who is in the scene, with their faces. Pressing someone opens their portrait. */
 export const SceneStrip = memo(function SceneStrip({ campaign, onChange }: Props) {
   const speaker = useNarrator((s) => s.speaker);
+  const feeling = useNarrator((s) => s.feeling);
+  const faceOf = useMemo(() => facesNow(campaign), [campaign]);
   const [open, setOpen] = useState<string | null>(null);
   const cards = campaign.world.characters;
   const people = [
@@ -46,7 +48,7 @@ export const SceneStrip = memo(function SceneStrip({ campaign, onChange }: Props
         >
           <Face
             name={name}
-            portrait={portraitOf(campaign, name)}
+            portrait={faceOf(name, speaker === name ? feeling : null)}
             size={56}
             mood={moodOf(card?.standing)}
             speaking={speaker === name}

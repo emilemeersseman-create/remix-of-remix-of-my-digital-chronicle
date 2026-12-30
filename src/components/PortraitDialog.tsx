@@ -2,18 +2,26 @@ import { useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { BigPicture } from "@/components/BigPicture";
 import { Face } from "@/components/Face";
+import { MoodPictures } from "@/components/MoodPictures";
 import { PictureCropper } from "@/components/PictureCropper";
 import { VoiceSelect } from "@/components/VoiceSelect";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { whyFailed } from "@/lib/ai-errors";
 import { fullName, withVoice } from "@/lib/cast";
+import { isChild } from "@/lib/feelings";
 import { moodOf, MOODS } from "@/lib/mood";
 import { namedCard } from "@/lib/characters";
 import { pastedPictures } from "@/lib/pasted";
 import { languageOf } from "@/lib/speech";
 import { paintPortrait } from "@/lib/portrait.functions";
-import { personForPainter, portraitFrom, portraitOf, withPortrait } from "@/lib/portraits";
+import {
+  personForPainter,
+  portraitFrom,
+  portraitOf,
+  withMoods,
+  withPortrait,
+} from "@/lib/portraits";
 import type { Crop } from "@/lib/square";
 import type { Campaign, Portrait } from "@/lib/types";
 
@@ -28,6 +36,8 @@ interface Props {
 /** See someone's face up close, choose a picture for it, or have one painted. */
 export function PortraitDialog({ campaign, name, onChange, onClose }: Props) {
   const [painting, setPainting] = useState(false);
+  /** True while the moods are painted from this picture. */
+  const [moodsBusy, setMoodsBusy] = useState(false);
   /** A picture that is being moved and sized. */
   const [chosen, setChosen] = useState<File | null>(null);
   const [error, setError] = useState("");
@@ -42,7 +52,7 @@ export function PortraitDialog({ campaign, name, onChange, onClose }: Props) {
   const give = (p: Portrait | null) => onChange((c) => withPortrait(c, name, p));
 
   const choose = (file?: File) => {
-    if (!file || painting) return;
+    if (!file || painting || moodsBusy) return;
     setError("");
     setChosen(file);
   };
@@ -94,7 +104,10 @@ export function PortraitDialog({ campaign, name, onChange, onClose }: Props) {
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-h-[92vh] max-w-md overflow-y-auto" onPaste={(e) => choose(pastedPictures(e)[0])}>
+      <DialogContent
+        className="max-h-[92vh] max-w-md overflow-y-auto"
+        onPaste={(e) => choose(pastedPictures(e)[0])}
+      >
         <DialogTitle className="font-serif text-2xl font-medium">{name}</DialogTitle>
         <div className="flex justify-center py-2">
           {portrait ? (
@@ -145,7 +158,7 @@ export function PortraitDialog({ campaign, name, onChange, onClose }: Props) {
           <Button
             type="button"
             variant="outline"
-            disabled={painting}
+            disabled={painting || moodsBusy}
             onClick={() => fileRef.current?.click()}
             className="border-gold/60 text-gold"
           >
@@ -154,7 +167,7 @@ export function PortraitDialog({ campaign, name, onChange, onClose }: Props) {
           <Button
             type="button"
             variant="outline"
-            disabled={painting}
+            disabled={painting || moodsBusy}
             onClick={() => void paint()}
             className="border-gold/60 text-gold"
           >
@@ -168,7 +181,7 @@ export function PortraitDialog({ campaign, name, onChange, onClose }: Props) {
             <Button
               type="button"
               variant="ghost"
-              disabled={painting}
+              disabled={painting || moodsBusy}
               onClick={() => give(null)}
               className="text-muted-foreground"
             >
@@ -180,6 +193,16 @@ export function PortraitDialog({ campaign, name, onChange, onClose }: Props) {
           <p role="alert" className="text-sm text-destructive">
             {error}
           </p>
+        )}
+        {portrait && (
+          <MoodPictures
+            image={portrait.image}
+            moods={portrait.moods}
+            child={isChild(campaign, name)}
+            disabled={painting}
+            onBusy={setMoodsBusy}
+            onChange={(change) => onChange((c) => withMoods(c, name, portrait.image, change))}
+          />
         )}
       </DialogContent>
     </Dialog>
