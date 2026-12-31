@@ -473,9 +473,9 @@ export const narrator = {
     });
   },
 
-  /** How far the narrator's mouth is open at this moment, from 0 to 1. */
-  mouth: () => {
-    if (state.speaker) return 0;
+  /** How far a mouth is open at this moment, from 0 to 1: the narrator's, or that of the character who speaks. */
+  mouth: (whose: "narrator" | "character" = "narrator") => {
+    if ((state.speaker !== null) !== (whose === "character")) return 0;
     if (ownSpeaking) return ownLoudness();
     return mouthOpening(performance.now(), soundSince, word, state.rate);
   },

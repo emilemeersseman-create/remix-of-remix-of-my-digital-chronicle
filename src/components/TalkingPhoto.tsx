@@ -19,7 +19,16 @@ const VISIBLE = 0.004;
  * head a little. Everything happens in the browser. The head is a second copy
  * of the picture with soft edges, which moves over the still one.
  */
-export function TalkingPhoto({ image, mouth }: { image: string; mouth: Mouth }) {
+export function TalkingPhoto({
+  image,
+  mouth,
+  whose = "narrator",
+}: {
+  image: string;
+  mouth: Mouth;
+  /** Whose lines move the lips. */
+  whose?: "narrator" | "character";
+}) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [shape, setShape] = useState(1);
 
@@ -53,7 +62,7 @@ export function TalkingPhoto({ image, mouth }: { image: string; mouth: Mouth }) 
         const speaking = narratorState().speakingId !== null;
         const { shut, glance, turn, x, y } = life(now, speaking);
         // Lips have some weight: they follow the voice instead of jumping.
-        open += (narrator.mouth() - open) * 0.4;
+        open += (narrator.mouth(whose) - open) * 0.4;
         if (open < VISIBLE) open = 0;
         if (Math.abs(open - drawn.open) > VISIBLE || (open === 0 && drawn.open > 0)) {
           openMouth(picture, out, area, lips, open);
@@ -77,7 +86,7 @@ export function TalkingPhoto({ image, mouth }: { image: string; mouth: Mouth }) 
       img.onload = null;
       cancelAnimationFrame(frame);
     };
-  }, [image, mouth]);
+  }, [image, mouth, whose]);
 
   const { x, y, rx, ry } = headOval(mouth);
   const percent = (n: number) => `${(n * 100).toFixed(2)}%`;

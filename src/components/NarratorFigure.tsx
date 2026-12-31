@@ -5,16 +5,18 @@ import { DrawnNarrator } from "@/components/DrawnNarrator";
 import { NarratorFaceDialog } from "@/components/NarratorFaceDialog";
 import { Face } from "@/components/Face";
 import { TalkingPhoto } from "@/components/TalkingPhoto";
+import { lipsIn, useLips } from "@/hooks/use-lips";
+import { useOnScreen } from "@/hooks/use-on-screen";
 import { narratorOf, withLips } from "@/lib/campaign-narrator";
 import { fullName, rolesOf } from "@/lib/cast";
 import { findFace } from "@/lib/face-finder";
-import { inMood, isChild, moodNow } from "@/lib/feelings";
+import { facesNow, inMood, isChild, moodNow } from "@/lib/feelings";
 import { narrator, useNarrator } from "@/lib/narrator";
 import { setNarratorFace, useNarratorFace, type NarratorFace } from "@/lib/narrator-face";
 import { pictureMark } from "@/lib/picture-mark";
 import { findMouth } from "@/lib/portrait.functions";
-import { USUAL_MOUTH } from "@/lib/talking-photo";
-import type { Campaign, Speaker } from "@/lib/types";
+import { USUAL_MOUTH, type Mouth } from "@/lib/talking-photo";
+import type { Campaign, Portrait, Speaker } from "@/lib/types";
 
 /** Pictures that were already searched for lips and eyes, or are being searched now. */
 const looked = new Set<string>();
@@ -84,6 +86,31 @@ export function NarratorView({ face, name }: { face: NarratorFace; name?: string
   );
 }
 
+/** A character while they speak: their portrait with moving lips, or their initials without one. */
+function SpeakerPicture({ name, portrait, size }: { name: string; portrait?: Portrait & { mouth?: Mouth }; size: number }) {
+  const found = useLips(portrait && !portrait.mouth?.eyes ? portrait.image : undefined);
+  const mouth = found ?? portrait?.mouth;
+  if (!portrait)
+    return (
+      <div className="flex h-full items-center justify-center bg-secondary/40">
+        <Face name={name} size={size} speaking />
+      </div>
+    );
+  return (
+    <div className="narrator-light is-speaking relative h-full w-full overflow-hidden">
+      <div className="narrator-breath h-full w-full">
+        <Fading image={portrait.image}>
+          {mouth ? (
+            <TalkingPhoto image={portrait.image} mouth={mouth} whose="character" />
+          ) : (
+            <img src={portrait.image} alt="" className="block h-full w-full object-cover" />
+          )}
+        </Fading>
+      </div>
+    </div>
+  );
+}
+
 interface Props {
   campaign: Campaign;
   onChange: (change: (c: Campaign) => Campaign) => void;
@@ -93,7 +120,7 @@ interface Props {
   compact: boolean;
 }
 
-/** The narrator beside the story, with a button to have the newest reply read. */
+/** The narrator beside the story, or the character who speaks, with a button to have the newest reply read. */
 export function NarratorFigure({ campaign, onChange, latest, compact }: Props) {
   const usual = useNarratorFace();
   const person = narratorOf(campaign);
@@ -152,6 +179,21 @@ export function NarratorFigure({ campaign, onChange, latest, compact }: Props) {
   const feeling = told === "flirty" && who && isChild(campaign, who) ? null : told;
   const shown = pictured ? inMood(pictured, feeling ?? resting) : face;
 
+  // Whoever speaks takes the narrator's place, for as long as they do.
+  const onScreen = useOnScreen();
+  const live = useNarrator((s) => (s.speaker === null ? null : s.feeling));
+  const faceOf = useMemo(() => facesNow(campaign), [campaign]);
+  const portrait = onScreen ? faceOf(onScreen, live) : undefined;
+
+  // Look for the lips of everyone in the newest reply before their turn comes.
+  useEffect(() => {
+    for (const { name } of latest?.speakers ?? []) {
+      const theirs: (Portrait & { mouth?: Mouth }) | undefined = faceOf(fullName(campaign, name));
+      if (theirs && !theirs.mouth?.eyes) void lipsIn(theirs.image);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [latest?.id, campaign.portraits]);
+
   const button = (
     <button
       type="button"
@@ -188,7 +230,19 @@ export function NarratorFigure({ campaign, onChange, latest, compact }: Props) {
             : "h-[min(21rem,42vh)] overflow-hidden rounded border border-border"
         }
       >
-        {shown ? (
+        {onScreen ? (
+          <BigPicture
+            alt={onScreen}
+            className="block h-full w-full"
+            large={
+              <div className="size-[min(94vw,94vh)] overflow-hidden rounded">
+                <SpeakerPicture name={onScreen} portrait={portrait} size={320} />
+              </div>
+            }
+          >
+            <SpeakerPicture name={onScreen} portrait={portrait} size={compact ? 52 : 160} />
+          </BigPicture>
+        ) : shown ? (
           <NarratorView face={shown} name={person?.name} />
         ) : (
           <div className="flex h-full items-center justify-center bg-secondary/40">
@@ -196,8 +250,8 @@ export function NarratorFigure({ campaign, onChange, latest, compact }: Props) {
           </div>
         )}
       </div>
-      {person && !compact && (
-        <p className="-mb-1 truncate font-serif text-xl text-foreground">{person.name}</p>
+      {!compact && (
+        <p className="-mb-1 truncate font-serif text-xl text-foreground">{onScreen ?? person?.name ?? "Narrator"}</p>
       )}
       {compact ? (
         button

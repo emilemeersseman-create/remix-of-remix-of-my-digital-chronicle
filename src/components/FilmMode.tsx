@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { Minimize, Play, Square } from "lucide-react";
 import { SceneBackdrop, SceneWeather } from "@/components/SceneBackdrop";
+import { useOnScreen } from "@/hooks/use-on-screen";
 import { usePainting } from "@/lib/album";
 import { useOwnPicture } from "@/lib/own-picture";
 import { facesNow } from "@/lib/feelings";
@@ -16,8 +17,6 @@ import type { Campaign } from "@/lib/types";
 
 /** The controls hide when nothing has moved for this long, in milliseconds. */
 const REST = 2800;
-/** Words of the narrator up to this many letters belong to the line before them. */
-const SHORT = 60;
 
 const CONTROL =
   "pointer-events-auto inline-flex size-11 items-center justify-center rounded-full bg-black/55 text-white/85 hover:bg-black/80 hover:text-white";
@@ -64,13 +63,7 @@ function Subtitles({ campaign }: { campaign: Campaign }) {
     return () => clearInterval(timer);
   }, [cues]);
 
-  // A short "she says" between two lines doesn't take her face away.
-  const [last, setLast] = useState<string | null>(null);
-  const aside = saying !== null && saying.length < SHORT;
-  useEffect(() => {
-    if (speaker || !aside) setLast(speaker);
-  }, [speaker, aside]);
-  const onScreen = speaker ?? (aside ? last : null);
+  const onScreen = useOnScreen();
 
   const cue = cueAt(cues, from);
   if (!cue) return null;
