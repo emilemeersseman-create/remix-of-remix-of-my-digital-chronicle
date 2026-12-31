@@ -1,6 +1,7 @@
 import { album, keptPictures } from "./album";
 import { backup } from "./backup";
 import { browserDb } from "./browser-db";
+import { collection } from "./picture-collection";
 import type { Campaign } from "./types";
 
 const ACTIVE = "chronicle.activeId.v1";
@@ -73,6 +74,7 @@ export function createSaves(
       useOld = true;
       cache = old.read();
     }
+    await collection.start(cache).catch((e) => console.error("the picture collection could not be read:", e));
     void backup.start({ list: saves.list, toFile, fromFile, restore: saves.restore });
   }
 
@@ -127,7 +129,7 @@ export function createSaves(
       const deleted = saves.get(id);
       const gone = deleted ? keptPictures(deleted) : [];
       cache = cache.filter((c) => c.id !== id);
-      album.forget(gone, cache);
+      void album.forget(gone, cache);
       write(() => browserDb.remove("campaigns", id));
       if (saves.activeId() === id) saves.setActive(null);
     },

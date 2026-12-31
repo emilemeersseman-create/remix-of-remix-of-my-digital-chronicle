@@ -58,7 +58,7 @@ export function LoadBackup({ className, children, onLoaded, showHelp = false }: 
       setOpen(false);
     } catch (e) {
       console.error("loading failed:", e);
-      setMessage("The house rules and starting points could not be saved in this browser.");
+      setMessage("The house rules, starting points and pictures could not be saved in this browser.");
     }
     onLoaded();
   };
@@ -109,10 +109,11 @@ export function LoadBackup({ className, children, onLoaded, showHelp = false }: 
               {!isEmpty(found.kept) &&
                 box(
                   KEPT,
-                  "House rules and starting points",
+                  ["House rules and starting points", found.kept.pictures.length && "pictures"].filter(Boolean).join(", "),
                   [
                     found.kept.rules.length && count(found.kept.rules.length, "house rule"),
                     found.kept.points.length && count(found.kept.points.length, "starting point"),
+                    found.kept.pictures.length && count(found.kept.pictures.length, "picture") + " for your collection",
                   ]
                     .filter(Boolean)
                     .join(", "),

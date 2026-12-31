@@ -1,6 +1,8 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { MOST_NOTES, boxFile, boxNote, offeredPictures, ownPictures, readPicture, shownIn, splitPicture, waitingPictures, withoutShown } from "./picture-box.ts";
+import { fromCampaigns, withPicture } from "./picture-collection.ts";
+import { keptFromFile, missingFrom } from "./starting-points.ts";
 import { branch } from "./branches.ts";
 import { keptPictures } from "./album.ts";
 import { readReply } from "./speakers.ts";
@@ -154,5 +156,26 @@ describe("notes and files", () => {
   it("names the file, and keeps the picture with the campaign", () => {
     assert.equal(boxFile("The Fish & Fox", "My castle.PNG", "1f2e3d4c-9"), "the-fish-fox-my-castle-1f2e3d4c.jpg");
     assert.deepEqual(keptPictures(campaign([pic("a")])).map((p) => p.id), ["a"]);
+  });
+});
+
+describe("the collection for all campaigns", () => {
+  const p = (id: string, note: string, more = {}) => ({ id, note, file: `${id}.jpg`, ...more });
+  it("starts with what the campaigns have, the newest note first in line", () => {
+    const list = fromCampaigns([
+      { updatedAt: 9, box: [p("a", "new"), p("b", "")] },
+      { updatedAt: 1, box: [p("a", "old"), p("b", "harbour")] },
+      { updatedAt: 5 },
+    ]);
+    assert.deepEqual(list, [p("a", "new"), p("b", "harbour")]);
+  });
+  it("follows a changed note, but not one that was emptied", () => {
+    const list = withPicture([p("a", "one")], p("a", "two", { again: true }));
+    assert.deepEqual(list, [p("a", "two", { again: true })]);
+    assert.deepEqual(withPicture(list, p("a", " ")), [p("a", "two")]);
+  });
+  it("goes into the backup file and back", () => {
+    const kept = keptFromFile(JSON.stringify({ rules: [], points: [], pictures: [p("a", "x"), { id: 3 }, p("b", "y")] }));
+    assert.deepEqual(missingFrom({ rules: [], points: [], pictures: [p("a", "other")] }, kept).pictures, [p("b", "y")]);
   });
 });

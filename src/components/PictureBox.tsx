@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { BigPicture } from "@/components/BigPicture";
 import { PictureAttachment } from "@/components/PictureAttachment";
+import { PictureCollection } from "@/components/PictureCollection";
 import { Button } from "@/components/ui/button";
 import { album, usePainting } from "@/lib/album";
 import { NOTE_LENGTH, boxFile, changeBoxPicture, withBoxPicture, withoutBoxPicture } from "@/lib/picture-box";
+import { collection, useCollection } from "@/lib/picture-collection";
 import { pastedPictures } from "@/lib/pasted";
 import { loadForPortrait } from "@/lib/pictures";
 import { storage } from "@/lib/storage";
@@ -55,14 +57,19 @@ function Note({ value, onSave }: { value: string; onSave: (note: string) => void
 function Item({
   picture,
   shown,
+  collected,
   onEdit,
+  onCollect,
   onRemove,
   onGoTo,
 }: {
   picture: BoxPicture;
   /** The replies it came with, oldest first. */
   shown: string[];
+  /** Is it in the collection for all campaigns? */
+  collected: boolean;
   onEdit: (change: Partial<BoxPicture>) => void;
+  onCollect: () => void;
   onRemove: () => void;
   onGoTo: (messageId: string) => void;
 }) {
@@ -97,9 +104,12 @@ function Item({
       <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-[13px] text-muted-foreground">
         {sure ? (
           <>
-            {shown.length > 0 && <span>It also disappears from the story.</span>}
+            <span>
+              {shown.length > 0 && "It also disappears from the story. "}
+              {collected && "It stays in your collection."}
+            </span>
             <button type="button" className="text-destructive hover:underline" onClick={onRemove}>
-              Remove for good
+              {collected ? "Remove from this campaign" : "Remove for good"}
             </button>
             <button type="button" className={LINK} onClick={() => setSure(false)}>
               Keep it
@@ -111,6 +121,11 @@ function Item({
             {shown.length > 0 && (
               <button type="button" className={LINK} onClick={() => onGoTo(shown.at(-1)!)}>
                 Go to the scene
+              </button>
+            )}
+            {!collected && (
+              <button type="button" className={LINK} onClick={onCollect}>
+                Save to my collection
               </button>
             )}
             <button type="button" className={LINK} onClick={() => setSure(true)}>
@@ -130,6 +145,9 @@ export function PictureBox({ campaign, onChange, onGoTo }: Props) {
   const [over, setOver] = useState(false);
   const [error, setError] = useState("");
   const [earlierOpen, setEarlierOpen] = useState(false);
+  const collected = useCollection();
+  // A campaign without pictures starts with the choice from earlier ones.
+  const [collectionOpen, setCollectionOpen] = useState(box.length === 0);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const shown = useMemo(() => {
@@ -144,6 +162,12 @@ export function PictureBox({ campaign, onChange, onGoTo }: Props) {
     [setup.pictures, messages],
   );
 
+  const collect = (saving: Promise<void>) =>
+    void saving.catch((e) => {
+      console.error("the collection was not saved:", e);
+      setError("This campaign has the picture, but your collection could not be saved in this browser.");
+    });
+
   const add = async (sources: { name: string; load: () => Promise<Blob> }[]) => {
     if (sources.length === 0 || adding) return;
     setAdding(true);
@@ -153,7 +177,9 @@ export function PictureBox({ campaign, onChange, onGoTo }: Props) {
       const id = crypto.randomUUID();
       try {
         await album.keepOwn(id, await load());
-        onChange((c) => withBoxPicture(c, { id, note: "", file: boxFile(title, name, id) }));
+        const picture = { id, note: "", file: boxFile(title, name, id) };
+        onChange((c) => withBoxPicture(c, picture));
+        collect(collection.keep(picture));
       } catch (e) {
         console.error("a picture could not be added:", e);
         failed.push(name);
@@ -169,7 +195,7 @@ export function PictureBox({ campaign, onChange, onGoTo }: Props) {
 
   const remove = (p: BoxPicture) => {
     onChange((c) => withoutBoxPicture(c, p.id));
-    album.forget([p], storage.list());
+    void album.forget([p], storage.list());
   };
 
   return (
@@ -202,6 +228,11 @@ export function PictureBox({ campaign, onChange, onGoTo }: Props) {
             {earlierOpen ? "Hide pictures you sent before" : "Use a picture you sent before"}
           </button>
         )}
+        {collected.length > 0 && (
+          <button type="button" className={LINK} aria-expanded={collectionOpen} onClick={() => setCollectionOpen((o) => !o)}>
+            {collectionOpen ? "Hide my collection" : `Use one from my collection (${collected.length})`}
+          </button>
+        )}
         <span className="text-[13px] text-muted-foreground">You can also drop or paste them here.</span>
         <input
           ref={fileRef}
@@ -222,6 +253,12 @@ export function PictureBox({ campaign, onChange, onGoTo }: Props) {
           {error}
         </p>
       )}
+      {collectionOpen && collected.length > 0 && (
+        <PictureCollection
+          box={box}
+          onUse={(p) => onChange((c) => (c.box?.some((b) => b.id === p.id) ? c : withBoxPicture(c, { ...p })))}
+        />
+      )}
       {earlierOpen && earlier.length > 0 && (
         <ul className="flex flex-wrap gap-4">
           {earlier.map((p) => (
@@ -241,7 +278,12 @@ export function PictureBox({ campaign, onChange, onGoTo }: Props) {
               key={p.id}
               picture={p}
               shown={shown.get(p.id) ?? []}
-              onEdit={(change) => onChange((c) => changeBoxPicture(c, p.id, change))}
+              collected={collected.some((x) => x.id === p.id)}
+              onCollect={() => collect(collection.keep(p))}
+              onEdit={(change) => {
+                onChange((c) => changeBoxPicture(c, p.id, change));
+                collect(collection.update({ ...p, ...change }));
+              }}
               onRemove={() => remove(p)}
               onGoTo={onGoTo}
             />

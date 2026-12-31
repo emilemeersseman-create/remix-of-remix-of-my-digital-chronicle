@@ -120,16 +120,17 @@ async function writePictures(to: Folder, name: string, pictures: { id: string; f
 }
 
 async function writeSetup(to: Folder, evenEmpty: boolean) {
-  const { points, rules } = await startingPoints.load();
-  if (!evenEmpty && isEmpty({ points, rules })) return;
-  await writeFile(to, setupBackupName(WORDS.one), JSON.stringify({ rules, points }, null, 2));
+  const { points, rules, pictures } = await startingPoints.load();
+  if (!evenEmpty && isEmpty({ points, rules, pictures })) return;
+  await writeFile(to, setupBackupName(WORDS.one), JSON.stringify({ rules, points, pictures }, null, 2));
+  await writePictures(to, OWN, pictures);
   for (const old of oldSetupBackups(await namesIn(to), WORDS.one)) await to.removeEntry(old);
 }
 
 /** The newest house rules and starting points in the folder. */
 async function readSetup(from: Folder): Promise<Kept> {
   const [newest] = setupBackups(await namesIn(from), WORDS.one);
-  return newest ? keptFromFile(await read(from, newest)) : { points: [], rules: [] };
+  return newest ? keptFromFile(await read(from, newest)) : { points: [], rules: [], pictures: [] };
 }
 
 function schedule() {
@@ -241,7 +242,7 @@ export const backup = {
     // Before anything is written: a browser that starts empty must not replace what an earlier one kept here.
     try {
       const added = await startingPoints.add(await readSetup(chosen));
-      if (!isEmpty(added)) set({ help: "The house rules and starting points in this folder were added to this browser." });
+      if (!isEmpty(added)) set({ help: "The house rules, starting points and pictures in this folder were added to this browser." });
     } catch (e) {
       console.error("house rules in the folder could not be read:", e);
     }
@@ -358,7 +359,7 @@ export const backup = {
     await writing;
     const from = folder;
     const here = new Map(source.list().map((c) => [c.id, c]));
-    const found: Found = { campaigns: [], kept: { points: [], rules: [] }, broken: 0 };
+    const found: Found = { campaigns: [], kept: { points: [], rules: [], pictures: [] }, broken: 0 };
     for (const name of newestBackups(await namesIn(from))) {
       try {
         const campaign = source.fromFile(await read(from, name));

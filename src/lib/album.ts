@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { backup } from "./backup";
 import { albumDb } from "./browser-db";
+import { collection } from "./picture-collection";
 import type { Campaign, Painting } from "./types";
 
 /** As a JPEG, which takes about a fifth of the room of what the painter sends. */
@@ -65,9 +66,12 @@ export const album = {
     return saved;
   },
 
-  /** Remove pictures that no campaign shows any more. A "what if" path shares those of its original. */
-  forget(gone: Kept[], left: Campaign[]) {
-    const used = new Set(left.flatMap(keptPictures).map((p) => p.id));
+  /** Remove pictures that no campaign shows any more and that are not in the collection. A "what if" path shares those of its original. */
+  async forget(gone: Kept[], left: Campaign[]) {
+    if (!gone.length) return;
+    const collected = await collection.all().catch(() => null);
+    if (!collected) return;
+    const used = new Set([...left.flatMap(keptPictures), ...collected].map((p) => p.id));
     for (const { id } of gone)
       if (!used.has(id))
         void albumDb.remove("pictures", id).catch((e) => console.error("a picture stayed behind:", e));

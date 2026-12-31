@@ -89,7 +89,7 @@ export function PhotoAlbum({ campaign, onChange, onGoTo }: Props) {
 
   const remove = (p: Painting) => {
     onChange((c) => withoutPainting(c, p.id));
-    album.forget([p], storage.list());
+    void album.forget([p], storage.list());
   };
 
   return (

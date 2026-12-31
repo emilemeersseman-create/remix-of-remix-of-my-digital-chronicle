@@ -24,9 +24,9 @@ describe("house rules and starting points from a file", () => {
   it("skips what is malformed", () => {
     assert.deepEqual(kept.rules, ["A"]);
     assert.deepEqual(kept.points.map((p) => [p.id, p.form.title, p.form.people]), [["1", "T", []]]);
-    assert.deepEqual(keptFromFile("null"), { rules: [], points: [] });
+    assert.deepEqual(keptFromFile("null"), { rules: [], points: [], pictures: [] });
   });
   it("offers only what is not here yet", () => {
-    assert.deepEqual(missingFrom({ rules: ["A"], points: [] }, kept), { rules: [], points: kept.points });
+    assert.deepEqual(missingFrom({ rules: ["A"], points: [], pictures: [] }, kept), { rules: [], points: kept.points, pictures: [] });
   });
 });
