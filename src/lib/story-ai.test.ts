@@ -1,14 +1,21 @@
-import { afterEach, expect, test } from "bun:test";
-import { askStory, googleProblem } from "./gateway";
+import { afterEach, expect, mock, test } from "bun:test";
+
+let choice: string | undefined;
+mock.module("@tanstack/react-start/server", () => ({ getRequestHeader: () => choice }));
+const { OPENROUTER_MODELS, askStory, googleProblem, openRouterProblem, silentProblem } =
+  await import("./gateway");
 
 const real = globalThis.fetch;
 afterEach(() => {
   globalThis.fetch = real;
   delete process.env.GEMINI_API_KEY;
+  delete process.env.OPENROUTER_API_KEY;
+  choice = undefined;
 });
 
 function answer(...replies: Response[]) {
-  const sent: { url: string; key: string; model: string; effort?: string }[] = [];
+  const sent: { url: string; key: string; model: string; models?: string[]; effort?: string }[] =
+    [];
   globalThis.fetch = (async (
     url: string,
     init: { body: string; headers: Record<string, string> },
@@ -18,6 +25,7 @@ function answer(...replies: Response[]) {
       url: new URL(url).host,
       key: init.headers.Authorization,
       model: body.model,
+      models: body.models,
       effort: body.reasoning_effort,
     });
     return replies.shift()!;
@@ -61,4 +69,55 @@ test("every Google problem starts with a word the screens recognise", () => {
   for (const status of [400, 401, 403, 404, 429, 503])
     expect(googleProblem(status, "")).toStartWith("Google");
   expect(googleProblem(400, "API key not valid.")).toContain("did not accept your key");
+});
+
+test("OpenRouter gets free models only, and only when it was chosen", async () => {
+  process.env.LOVABLE_API_KEY = "lovable-key";
+  process.env.OPENROUTER_API_KEY = " router-key\n";
+  const sent = answer(...[1, 2, 3].map((ok) => Response.json({ ok })));
+  await askStory("test", { messages: [] });
+  choice = "lovable";
+  await askStory("test", { messages: [] });
+  choice = "openrouter";
+  await askStory("test", { messages: [] }, { low: true });
+  expect(sent.map((s) => s.url)).toEqual([
+    "ai.gateway.lovable.dev",
+    "ai.gateway.lovable.dev",
+    "openrouter.ai",
+  ]);
+  expect(sent[2]).toMatchObject({ key: "Bearer router-key", models: OPENROUTER_MODELS });
+  expect(sent[2].model).toBeUndefined();
+  for (const model of OPENROUTER_MODELS) expect(model).toEndWith(":free");
+  expect(silentProblem()).toStartWith("OpenRouter");
+});
+
+test("without its key, OpenRouter says so and nobody else is asked", async () => {
+  process.env.LOVABLE_API_KEY = "lovable-key";
+  process.env.GEMINI_API_KEY = "own-key";
+  choice = "openrouter";
+  const sent = answer();
+  await expect(askStory("test", { messages: [] })).rejects.toThrow("OpenRouter has no key yet");
+  expect(sent).toEqual([]);
+});
+
+test("OpenRouter's problems reach the player, also inside an answer that looks fine", async () => {
+  process.env.OPENROUTER_API_KEY = "router-key";
+  choice = "openrouter";
+  answer(
+    Response.json(
+      { error: { code: 429, message: "Rate limit exceeded: free-models-per-day" } },
+      { status: 429 },
+    ),
+    Response.json({ error: { code: 429, message: "temporarily rate-limited upstream" } }),
+    Response.json({ choices: [{ finish_reason: "error", error: { code: 502, message: "down" } }] }),
+  );
+  const ask = () => askStory("test", { messages: [] });
+  await expect(ask()).rejects.toThrow("used up");
+  await expect(ask()).rejects.toThrow("too busy");
+  await expect(ask()).rejects.toThrow("don't answer");
+  for (const status of [400, 401, 402, 403, 404, 408, 429, 503])
+    expect(openRouterProblem(status, "")).toStartWith("OpenRouter");
+  expect(openRouterProblem(404, "No endpoints found matching your data policy")).toContain(
+    "privacy",
+  );
 });

@@ -1,6 +1,12 @@
 import { useEffect, useState } from "react";
-import { hasOwnKey } from "@/lib/story-ai.functions";
+import { ownKeys } from "@/lib/story-ai.functions";
 import { chooseStoryAi, useStoryAi, type StoryAi } from "@/lib/story-choice";
+
+const NAMES: Record<StoryAi, string> = {
+  google: "Google",
+  openrouter: "OpenRouter",
+  lovable: "Lovable",
+};
 
 const CHOICES: { id: StoryAi; label: string; blurb: string }[] = [
   {
@@ -8,22 +14,24 @@ const CHOICES: { id: StoryAi; label: string; blurb: string }[] = [
     label: "My own Google key",
     blurb: "No Lovable credits for the story. Google sets a limit per day.",
   },
+  {
+    id: "openrouter",
+    label: "Free models (OpenRouter)",
+    blurb: "Free, up to 50 requests per day. Can be slow or busy.",
+  },
   { id: "lovable", label: "Lovable", blurb: "Uses your Lovable credits." },
 ];
 
-/** Chooses who writes the story: Google with the player's own key, or Lovable. */
+/** Chooses who writes the story: Google or OpenRouter with the player's own key, or Lovable. */
 export function StoryAiMenu() {
   const [open, setOpen] = useState(false);
-  const [ready, setReady] = useState<boolean | null>(null);
+  const [ready, setReady] = useState<{ google: boolean; openrouter: boolean } | null>(null);
   const choice = useStoryAi();
   useEffect(() => {
     // Looked up again on opening, so a key that was just added is noticed.
-    hasOwnKey().then(
-      (r) => setReady(r.ready),
-      () => {},
-    );
+    ownKeys().then(setReady, () => {});
   }, [open]);
-  const used: StoryAi = ready === false ? "lovable" : choice;
+  const used: StoryAi = choice === "google" && ready?.google === false ? "lovable" : choice;
   return (
     <div className="relative">
       <button
@@ -33,10 +41,7 @@ export function StoryAiMenu() {
         className="min-h-10 rounded border border-border px-3.5 text-[13px] text-foreground hover:border-gold hover:text-gold"
         title="Who writes the story, and what it costs"
       >
-        AI:{" "}
-        <span className="text-gold">
-          {ready === null ? "…" : used === "google" ? "Google" : "Lovable"}
-        </span>
+        AI: <span className="text-gold">{ready === null ? "…" : NAMES[used]}</span>
       </button>
       {open && (
         <div className="absolute left-0 top-full z-20 mt-2 w-72 max-w-[calc(100vw-2rem)] space-y-3 rounded border border-border bg-popover p-3 text-sm text-foreground shadow-gold">
@@ -47,7 +52,7 @@ export function StoryAiMenu() {
                 name="story-ai"
                 className="mt-1"
                 checked={used === c.id}
-                disabled={c.id === "google" && !ready}
+                disabled={c.id !== "lovable" && !ready?.[c.id]}
                 onChange={() => chooseStoryAi(c.id)}
               />
               <span>
@@ -56,11 +61,17 @@ export function StoryAiMenu() {
               </span>
             </label>
           ))}
-          <p className="text-[13px] text-muted-foreground">
-            {ready === false
-              ? "Your Google key isn't set up yet, so Lovable writes the story. Add it in Lovable as a secret named GEMINI_API_KEY."
-              : "Pictures always use Lovable credits."}
-          </p>
+          {ready && !ready.google && (
+            <p className="text-[13px] text-muted-foreground">
+              To use your Google key, add it in Lovable as a secret named GEMINI_API_KEY.
+            </p>
+          )}
+          {ready && !ready.openrouter && (
+            <p className="text-[13px] text-muted-foreground">
+              To use OpenRouter, add your key in Lovable as a secret named OPENROUTER_API_KEY.
+            </p>
+          )}
+          <p className="text-[13px] text-muted-foreground">Pictures always use Lovable credits.</p>
         </div>
       )}
     </div>

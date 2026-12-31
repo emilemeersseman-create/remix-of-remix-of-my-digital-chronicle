@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { aboutOwnAi } from "@/lib/ai-errors";
 import ReactMarkdown from "react-markdown";
 import { useServerFn } from "@tanstack/react-start";
 import { askOutside } from "@/lib/chronicle.functions";
@@ -68,7 +69,7 @@ export function AskPanel({ campaign, onChange }: Props) {
           ? "Too many questions too quickly. Wait a moment and ask again."
           : msg.includes("PAYMENT_REQUIRED")
             ? "AI credits exhausted. Add credits in Settings → Workspace → Usage."
-            : msg.startsWith("Google")
+            : aboutOwnAi(msg)
               ? msg
               : "The question could not be answered. Please ask again.",
       );

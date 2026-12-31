@@ -10,7 +10,7 @@ import {
   mergeLeverage,
   mergeMatters,
 } from "./dealings";
-import { GOOGLE_SILENT, askStory, usesGoogle, withTurnNotes } from "./gateway";
+import { askStory, silentProblem, withTurnNotes } from "./gateway";
 import { openBoxesRule, pastSection, withOpenBoxes } from "./setup-text";
 import { forget } from "./edits";
 import { namingNote } from "./names";
@@ -292,7 +292,8 @@ export const playTurn = createServerFn({ method: "POST" })
 
     const json = await askStory("story", { messages, stream: false }, { low: true });
     const narration: string = json.choices?.[0]?.message?.content ?? "";
-    if (!narration.trim() && usesGoogle()) throw new Error(GOOGLE_SILENT);
+    const silent = !narration.trim() && silentProblem();
+    if (silent) throw new Error(silent);
     return { narration };
   });
 

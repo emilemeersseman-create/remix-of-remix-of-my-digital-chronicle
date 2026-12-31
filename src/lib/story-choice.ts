@@ -5,8 +5,8 @@ import { createMiddleware } from "@tanstack/react-start";
 export const CHOICE_HEADER = "x-story-ai";
 const SAVED = "story-ai";
 
-/** "google" is the player's own key. Without a key on the server, Lovable is used anyway. */
-export type StoryAi = "google" | "lovable";
+/** "google" and "openrouter" use the player's own keys. Without a Google key on the server, Lovable is used instead. */
+export type StoryAi = "google" | "openrouter" | "lovable";
 
 const listeners = new Set<() => void>();
 let current: StoryAi | undefined;
@@ -14,7 +14,8 @@ let current: StoryAi | undefined;
 function read(): StoryAi {
   if (typeof window === "undefined") return "google";
   try {
-    current ??= localStorage.getItem(SAVED) === "lovable" ? "lovable" : "google";
+    const saved = localStorage.getItem(SAVED);
+    current ??= saved === "lovable" || saved === "openrouter" ? saved : "google";
   } catch {
     current ??= "google";
   }

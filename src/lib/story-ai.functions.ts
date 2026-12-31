@@ -1,7 +1,8 @@
 import { createServerFn } from "@tanstack/react-start";
-import { googleKey } from "./gateway";
+import { googleKey, openRouterKey } from "./gateway";
 
-/** Whether the player's own Google key is set up. The key itself never leaves the server. */
-export const hasOwnKey = createServerFn({ method: "GET" }).handler(() => ({
-  ready: !!googleKey(),
+/** Which of the player's own keys are set up. The keys themselves never leave the server. */
+export const ownKeys = createServerFn({ method: "GET" }).handler(() => ({
+  google: !!googleKey(),
+  openrouter: !!openRouterKey(),
 }));

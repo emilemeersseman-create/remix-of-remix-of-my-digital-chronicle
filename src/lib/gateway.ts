@@ -1,5 +1,5 @@
 import { getRequestHeader } from "@tanstack/react-start/server";
-import { CHOICE_HEADER } from "./story-choice";
+import { CHOICE_HEADER, type StoryAi } from "./story-choice";
 
 export const GATEWAY_URL = "https://ai.gateway.lovable.dev/v1/chat/completions";
 export const STORY_MODEL = "google/gemini-3-flash-preview";
@@ -8,22 +8,41 @@ export const STORY_MODEL = "google/gemini-3-flash-preview";
 const GOOGLE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
 const GOOGLE_STORY_MODEL = "gemini-3-flash-preview";
 
+/** OpenRouter, with the player's own key. It takes the same requests too. */
+const OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions";
+/**
+ * Free models only: every name must end in ":free", or a story could cost money. The next one steps in
+ * when one is busy or gone. These also see pictures and can fill in the record. Google runs them, and
+ * was listed as not training on what is sent (December 2026), unlike the hosts of most other free models.
+ */
+export const OPENROUTER_MODELS = ["google/gemma-4-31b-it:free", "google/gemma-4-26b-a4b-it:free"];
+
 /** The player's own Google key: a secret in Lovable, never in the code or the browser. */
 export function googleKey(): string {
   return process.env.GEMINI_API_KEY?.trim() ?? "";
 }
 
-/** True when this request goes to Google: there is a key, and the player did not choose Lovable. */
-export function usesGoogle(): boolean {
-  if (!googleKey()) return false;
-  try {
-    return getRequestHeader(CHOICE_HEADER) !== "lovable";
-  } catch {
-    return true; // Not inside a request, as in the tests.
-  }
+/** The player's own OpenRouter key, kept the same way. */
+export function openRouterKey(): string {
+  return process.env.OPENROUTER_API_KEY?.trim() ?? "";
 }
 
-/** Every message for the player about Google starts with this word, so the screens show it as it is. */
+/**
+ * Who answers this request: what the player chose, or Lovable when Google was meant but has no key.
+ * OpenRouter is only used when chosen, and without its key it says so instead of spending credits.
+ */
+export function storyAi(): StoryAi {
+  let choice: string | undefined;
+  try {
+    choice = getRequestHeader(CHOICE_HEADER);
+  } catch {
+    // Not inside a request, as in the tests.
+  }
+  if (choice === "openrouter") return "openrouter";
+  return choice !== "lovable" && googleKey() ? "google" : "lovable";
+}
+
+/** Every message for the player about Google starts with this word, so the screens show it as it is (`ai-errors.ts`). */
 export function googleProblem(status: number, body: string): string {
   const switchTo = 'or choose Lovable under "AI" at the top';
   if (status === 429)
@@ -37,30 +56,77 @@ export function googleProblem(status: number, body: string): string {
   return `Google's AI refused the request (error ${status}). Try again, ${switchTo}.`;
 }
 
-/** Google answered, but without any text. */
-export const GOOGLE_SILENT =
-  'Google\'s AI gave no answer, perhaps because its filter stopped it. Try other words, or choose Lovable under "AI" at the top.';
+/** The same for OpenRouter: every message starts with that word. */
+export function openRouterProblem(status: number, body: string): string {
+  const switchTo = 'or choose another AI under "AI" at the top';
+  if (status === 429)
+    return /per-day/i.test(body)
+      ? `OpenRouter's free requests for today are used up. Go on tomorrow, ${switchTo}.`
+      : `OpenRouter's free models are too busy right now. Wait a minute and try again, ${switchTo}.`;
+  if (status === 401)
+    return `OpenRouter did not accept your key. Check the secret OPENROUTER_API_KEY in Lovable, ${switchTo}.`;
+  if (status === 402)
+    return `OpenRouter says your balance there is too low, which also stops free models. Check your credits at openrouter.ai, ${switchTo}.`;
+  if (status === 404)
+    return /data policy|privacy|guardrail/i.test(body)
+      ? `OpenRouter's privacy settings block the free models. Check them at openrouter.ai/settings/privacy, ${switchTo}.`
+      : `OpenRouter no longer offers these free models. Ask Claude to pick new ones, ${switchTo}.`;
+  if (status === 408 || status >= 500)
+    return `OpenRouter's free models don't answer right now. Try again in a moment, ${switchTo}.`;
+  return `OpenRouter refused the request (error ${status}). Try again, ${switchTo}.`;
+}
+
+/** What to tell the player when their own AI answered without any text. Null for Lovable. */
+export function silentProblem(): string | null {
+  const ai = storyAi();
+  if (ai === "lovable") return null;
+  return `${ai === "google" ? "Google's AI" : "OpenRouter"} gave no answer, perhaps because a filter stopped it. Try other words, or choose another AI under "AI" at the top.`;
+}
 
 /**
- * Ask the story AI for words: Google with the player's own key, or Lovable.
+ * Ask the story AI for words: Google or OpenRouter with the player's own key, or Lovable.
  * It never goes from one to the other by itself, because Lovable costs credits.
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function askStory(call: string, body: object, { low = false } = {}): Promise<any> {
-  const google = usesGoogle();
-  const key = google ? googleKey() : process.env.LOVABLE_API_KEY;
-  if (!key) throw new Error("LOVABLE_API_KEY not configured");
+  const ai = storyAi();
+  const { url, key, model, problem } = {
+    google: {
+      url: GOOGLE_URL,
+      key: googleKey(),
+      model: { model: GOOGLE_STORY_MODEL },
+      problem: googleProblem,
+    },
+    openrouter: {
+      url: OPENROUTER_URL,
+      key: openRouterKey(),
+      model: { models: OPENROUTER_MODELS },
+      problem: openRouterProblem,
+    },
+    lovable: {
+      url: GATEWAY_URL,
+      key: process.env.LOVABLE_API_KEY,
+      model: { model: STORY_MODEL },
+      problem: null,
+    },
+  }[ai];
+  if (!key)
+    throw new Error(
+      ai === "openrouter"
+        ? 'OpenRouter has no key yet. Add the secret OPENROUTER_API_KEY in Lovable, or choose another AI under "AI" at the top.'
+        : "LOVABLE_API_KEY not configured",
+    );
   const send = (extra: object) =>
-    fetch(google ? GOOGLE_URL : GATEWAY_URL, {
+    fetch(url, {
       method: "POST",
       headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ model: google ? GOOGLE_STORY_MODEL : STORY_MODEL, ...body, ...extra }),
+      body: JSON.stringify({ ...model, ...body, ...extra }),
     });
   const res = await (low ? withLowEffort(send) : send({}));
-  if (!res.ok && google) {
+  if (!res.ok && problem) {
     const reason = await res.text();
-    console.error(`Google, ${call}:`, res.status, reason.slice(0, 500));
-    throw new Error(googleProblem(res.status, reason));
+    console.error(`${ai}, ${call}:`, res.status, reason.slice(0, 500));
+    throw new Error(problem(res.status, reason));
   }
   if (res.status === 429) throw new Error("RATE_LIMIT");
   if (res.status === 402) throw new Error("PAYMENT_REQUIRED");
@@ -71,7 +137,13 @@ export async function askStory(call: string, body: object, { low = false } = {})
   } catch {
     throw new Error("STALE_BUILD");
   }
-  logUsage(google ? `${call} (own key)` : call, json);
+  // OpenRouter can also report a problem inside an answer that looks fine.
+  const failed = ai === "openrouter" && (json.error ?? json.choices?.[0]?.error);
+  if (failed) {
+    console.error(`openrouter, ${call}:`, JSON.stringify(failed).slice(0, 500));
+    throw new Error(openRouterProblem(Number(failed.code) || 502, JSON.stringify(failed)));
+  }
+  logUsage(ai === "lovable" ? call : `${call} (own key, ${json.model ?? ai})`, json);
   return json;
 }
 

@@ -1,3 +1,4 @@
+import { aboutOwnAi } from "./ai-errors";
 import { askStory } from "./gateway";
 
 const GATEWAY = "https://ai.gateway.lovable.dev/v1";
@@ -114,7 +115,7 @@ async function milder(scene: string, version: string): Promise<string> {
     },
     { low: true },
   ).catch((e: unknown) => {
-    if (e instanceof Error && (e.message === "PAYMENT_REQUIRED" || e.message.startsWith("Google"))) throw e;
+    if (e instanceof Error && (e.message === "PAYMENT_REQUIRED" || aboutOwnAi(e.message))) throw e;
     throw new Error(DECLINED);
   });
   const text = String(json.choices?.[0]?.message?.content ?? "").trim();

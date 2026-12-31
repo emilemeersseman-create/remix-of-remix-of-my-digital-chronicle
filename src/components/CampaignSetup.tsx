@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { aboutOwnAi } from "@/lib/ai-errors";
 import { useServerFn } from "@tanstack/react-start";
 import { LoadBackup } from "@/components/LoadBackup";
 import { Button } from "@/components/ui/button";
@@ -35,7 +36,7 @@ function explain(e: unknown, otherwise: string): string {
   const msg = e instanceof Error ? e.message : "";
   if (msg.includes("RATE_LIMIT")) return "That was too quick after the last request. Wait a moment and try again.";
   if (msg.includes("PAYMENT_REQUIRED")) return "AI credits exhausted. Add credits in Settings → Workspace → Usage.";
-  if (msg.startsWith("Google")) return msg;
+  if (aboutOwnAi(msg)) return msg;
   return otherwise;
 }
 
