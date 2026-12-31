@@ -11,7 +11,7 @@ import {
   mergeMatters,
 } from "./dealings";
 import { askStory, silentProblem, withTurnNotes } from "./gateway";
-import { localMessages } from "./local-prompt";
+import { localPrompt } from "./local-prompt";
 import { openBoxesRule, pastSection, withOpenBoxes } from "./setup-text";
 import { forget } from "./edits";
 import { namingNote } from "./names";
@@ -288,7 +288,7 @@ export const prepareTurn = createServerFn({ method: "POST" })
   .handler(({ data }) => {
     const { world } = data;
     const scene = sceneFor(world.characters, data.present, data.userMessage);
-    const messages = localMessages({
+    return localPrompt({
       ...data,
       // The messages below show anything newer than the record.
       now: `As last recorded: ${world.currentDate || "date unknown"}, ${world.location || "place unknown"}, money ${world.netWorth || "unknown"} ${world.currency}. The last scene can be later.`,
@@ -300,7 +300,6 @@ export const prepareTurn = createServerFn({ method: "POST" })
       pace: data.scenePace,
       ledgerLabels: [],
     });
-    return { messages };
   });
 
 export const playTurn = createServerFn({ method: "POST" })

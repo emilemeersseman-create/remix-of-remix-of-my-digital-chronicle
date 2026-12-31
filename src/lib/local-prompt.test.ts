@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { localMessages } from "./local-prompt";
+import { formSchema, joinReply, localPrompt, withoutPlayerLines } from "./local-prompt";
+import { readReply } from "./speakers";
 import { splitSuggestions } from "./suggestions";
 import { splitStatus } from "./status";
 
@@ -26,29 +27,66 @@ const turn = {
   ledgerLabels: ["Location", "Time", "Funds"],
 };
 
-test("a small model reads where the scene stopped, then the action, then the format", () => {
-  const messages = localMessages(turn);
+test("a small model reads where the scene stopped, then the action, and no format", () => {
+  const { messages, form, ledger } = localPrompt(turn);
   const final = messages.at(-1)!.content;
-  const order = [
-    "You close your eyes and sleep.",
-    "Continue to Wednesday morning",
-    "- **Time**: Tuesday night",
-    "**What will you do?**",
-    "Present:",
-  ];
-  const at = order.map((s) => final.indexOf(s));
-  expect(at.every((n) => n >= 0)).toBe(true);
-  expect(at).toEqual([...at].sort((a, b) => a - b));
+  const at = ["You close your eyes and sleep.", "Continue to Wednesday morning"].map((s) =>
+    final.indexOf(s),
+  );
+  expect(at[0]).toBeGreaterThan(0);
+  expect(at[1]).toBeGreaterThan(at[0]);
+  expect(final).not.toContain("**");
   expect(messages.map((m) => m.role)).toEqual(["system", "user", "assistant", "user"]);
   expect(messages[2].content).toBe("You close your eyes and sleep.\n\nPresent: nobody");
   expect(messages[0].content).toContain("They drank wine.");
   expect(messages.reduce((n, m) => n + m.content.length, 0)).toBeLessThan(20_000);
+  expect(form).toContain("Funds: €900");
+  expect(Object.keys(formSchema(ledger).properties)).toEqual([
+    "Location",
+    "Time",
+    "Funds",
+    "place",
+    "present",
+    "suggestions",
+  ]);
 });
 
-test("without a ledger it asks for the place", () => {
-  const final = localMessages({ ...turn, ledgerLabels: [] }).at(-1)!.content;
-  expect(final).toContain("Place: <building");
-  expect(final).not.toContain("**Funds**");
+test("story and form become a reply the app reads as usual", () => {
+  const { ledger } = localPrompt(turn);
+  const form = {
+    Time: "Wednesday, 08:15",
+    Funds: "",
+    present: ["Dora"],
+    suggestions: ["I get up.", '"Morning, Dora."', "I wait."],
+  };
+  const reply = readReply(joinReply('Sun. [[Dora|w]]"Coffee?"', ledger, form));
+  const { story, status } = splitStatus(reply.content);
+  expect(story).toBe('Sun. "Coffee?"');
+  expect(status.map((s) => s.value)).toEqual(["Flat, Ghent", "Wednesday, 08:15", "€900"]);
+  expect(splitSuggestions(reply.content).suggestions).toEqual(form.suggestions);
+  expect(reply.present).toEqual(["Dora"]);
+  const plain = readReply(
+    joinReply("Sun.", [], { place: "Kitchen, Ghent", present: [], suggestions: ["a", "b", "c"] }),
+  );
+  expect(plain).toMatchObject({ place: "Kitchen, Ghent", present: [] });
+  expect(splitSuggestions(plain.content).story).toBe("Sun.");
+  expect(joinReply("Sun.", [], null)).toBe("Sun.");
+});
+
+test("the story stops where the model talks for the player", () => {
+  const start = `The kitchen smells of coffee and Dora hums a song while she fries two eggs for breakfast. [[Dora|w]]"Morning, Emil," she says.`;
+  const lines = [
+    '\n\n"Good morning," you say, smiling. "It smells good."',
+    "\n\nYou quickly reply, “Thanks.”",
+    '\n\n[[Emil|m]]"Hi," I say.',
+    '\n\n"Goedemorgen," antwoord je.',
+    '\n\nJe zegt: "Dag."',
+  ];
+  for (const own of lines) {
+    expect(withoutPlayerLines(start + own + " More.", "Continue to morning")).toBe(start);
+    expect(withoutPlayerLines(start + own, 'I say "good morning"')).toBe(start + own);
+  }
+  expect(withoutPlayerLines(`${start} "Did you say something?"`, "Wait")).toContain("Did you say");
 });
 
 test("suggestions without the usual heading still become buttons", () => {

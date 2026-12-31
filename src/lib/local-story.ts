@@ -1,3 +1,11 @@
+import {
+  formSchema,
+  joinReply,
+  withoutPlayerLines,
+  type LocalForm,
+  type LocalPrompt,
+} from "./local-prompt";
+
 // The story written by a model on the player's own computer, in the program
 // Locally Uncensored. Only the browser can reach it, and only after the player
 // has added this app's address in that program. Its key opens nothing but that
@@ -10,7 +18,10 @@ const MODEL = "local-ai-model";
 const ROOM = 20_000;
 /** The start of the chat moves in steps, so the program can reuse what it read the turn before. */
 const STEP = 4;
-const LONGEST_REPLY = 1_500;
+const LONGEST_STORY = 700;
+const LONGEST_FORM = 500;
+/** Where the story ends when the model goes on to a ledger or a list by itself. */
+const STOP = ["\n---", "\n**Location", "\n**Ledger", "What will you do"];
 
 type Message = { role: string; content: string };
 
@@ -80,8 +91,8 @@ export async function localModels(): Promise<string[]> {
   return (data ?? []).map((m) => m.id);
 }
 
-/** Have the model on this computer write the reply. It comes in small pieces, so a slow one doesn't time out. */
-export async function askLocal(messages: Message[]): Promise<string> {
+/** Have the model on this computer answer. It comes in small pieces, so a slow one doesn't time out. */
+export async function askLocal(messages: Message[], extra: object = {}): Promise<string> {
   let { model } = localSettings();
   if (!model) {
     model = (await localModels())[0] ?? "";
@@ -93,7 +104,8 @@ export async function askLocal(messages: Message[]): Promise<string> {
       model,
       messages: fitLocal(messages),
       stream: true,
-      max_tokens: LONGEST_REPLY,
+      max_tokens: LONGEST_STORY,
+      ...extra,
     }),
   });
   let text = "";
@@ -126,6 +138,39 @@ export async function askLocal(messages: Message[]): Promise<string> {
     throw new Error(
       'Your own model gave no answer. Try again, or choose another AI under "AI" at the top.',
     );
-  // A small model sometimes copies the blanks of the format instead of filling them in.
-  return text.replace(/^.*<[a-z][^<>\n]{5,}>.*$\n?/gim, "");
+  return text;
+}
+
+/** Have the form filled in. Null when that fails: the story is kept, only without its extras. */
+async function fillForm(messages: Message[], ledger: LocalPrompt["ledger"]) {
+  try {
+    const answer = await askLocal(messages, {
+      max_tokens: LONGEST_FORM,
+      temperature: 0.4,
+      response_format: {
+        type: "json_schema",
+        json_schema: { name: "scene", strict: true, schema: formSchema(ledger) },
+      },
+    });
+    const json = answer.slice(answer.indexOf("{"), answer.lastIndexOf("}") + 1);
+    return JSON.parse(json) as LocalForm;
+  } catch (e) {
+    console.error("the ledger and suggestions of your own model failed:", e);
+    return null;
+  }
+}
+
+/** A whole reply from the model on this computer: first the story, then the ledger and suggestions. */
+export async function tellLocal(prompt: LocalPrompt): Promise<string> {
+  const told = await askLocal(prompt.messages, { stop: STOP });
+  const story = withoutPlayerLines(told.trim(), prompt.action);
+  const form = await fillForm(
+    [
+      ...prompt.messages,
+      { role: "assistant", content: story },
+      { role: "user", content: prompt.form },
+    ],
+    prompt.ledger,
+  );
+  return joinReply(story, prompt.ledger, form);
 }
