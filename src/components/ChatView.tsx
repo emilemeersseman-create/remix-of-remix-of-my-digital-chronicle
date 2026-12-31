@@ -27,6 +27,7 @@ import { splitStatus } from "@/lib/status";
 import { PaceToggle, ScenePaceSlider, usePaceShown } from "@/components/ScenePaceSlider";
 import { splitSuggestions, withSuggestion } from "@/lib/suggestions";
 import { narrator } from "@/lib/narrator";
+import { noticeReady } from "@/lib/ready-notice";
 import { ShownPicture } from "@/components/ShownPicture";
 import { ScenePicture, type Illustration } from "@/components/ScenePicture";
 import { messageAnchor } from "@/components/WorldBook";
@@ -251,6 +252,7 @@ export function ChatView({ campaign, onUpdate, onChange, busy: loading, onBusy, 
       working = persist({ ...working, messages: [...working.messages, aiMsg] });
       answered = true;
       if (shownId.current === working.id) narrator.autoRead(aiMsg.id, aiMsg.content, aiMsg.speakers);
+      noticeReady(working.title);
       if (seen.missed) setError(PICTURE_MISSED);
 
       // Fold new messages into the record. Each message is folded exactly once, so
@@ -287,6 +289,7 @@ export function ChatView({ campaign, onUpdate, onChange, busy: loading, onBusy, 
       }
     } catch (e) {
       if (previous && !answered) persist(previous);
+      if (!answered) noticeReady(working.title, true);
       const msg = e instanceof Error ? e.message : "Something went wrong.";
       if (msg.includes("RATE_LIMIT")) setError("You're sending turns too quickly. Wait a moment and try again.");
       else if (msg.includes("PAYMENT_REQUIRED")) setError("AI credits exhausted. Add credits in Settings → Workspace → Usage.");
