@@ -90,6 +90,9 @@ test("a failed form does not lose the story", async () => {
       { role: "user" as const, content: "x" },
     ],
     action: "x",
+    people: [],
+    present: [],
+    persona: "",
     form: "form",
     ledger: [{ label: "Funds", value: "€9" }],
   };

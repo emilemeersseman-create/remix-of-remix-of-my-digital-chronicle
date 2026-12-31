@@ -1,5 +1,13 @@
 import { expect, test } from "bun:test";
-import { formSchema, joinReply, localPrompt, withoutPlayerLines } from "./local-prompt";
+import {
+  formSchema,
+  joinReply,
+  localPrompt,
+  onlyStory,
+  reallyPresent,
+  sameMoney,
+  withoutPlayerLines,
+} from "./local-prompt";
 import { readReply } from "./speakers";
 import { splitSuggestions } from "./suggestions";
 import { splitStatus } from "./status";
@@ -10,6 +18,7 @@ const turn = {
   facts: ["Rent is due on the 1st"],
   summary: "x ".repeat(5000) + "They drank wine.",
   cards: "Dora: flatmate",
+  people: ["Dora Vos"],
   matters: "",
   rulings: [],
   corrections: [],
@@ -37,7 +46,7 @@ test("a small model reads where the scene stopped, then the action, and no forma
   expect(at[1]).toBeGreaterThan(at[0]);
   expect(final).not.toContain("**");
   expect(messages.map((m) => m.role)).toEqual(["system", "user", "assistant", "user"]);
-  expect(messages[2].content).toBe("You close your eyes and sleep.\n\nPresent: nobody");
+  expect(messages[2].content).toBe("You close your eyes and sleep.");
   expect(messages[0].content).toContain("They drank wine.");
   expect(messages.reduce((n, m) => n + m.content.length, 0)).toBeLessThan(20_000);
   expect(form).toContain("Funds: €900");
@@ -52,25 +61,29 @@ test("a small model reads where the scene stopped, then the action, and no forma
 });
 
 test("story and form become a reply the app reads as usual", () => {
-  const { ledger } = localPrompt(turn);
+  const prompt = localPrompt(turn);
   const form = {
     Time: "Wednesday, 08:15",
     Funds: "",
     present: ["Dora"],
     suggestions: ["I get up.", '"Morning, Dora."', "I wait."],
   };
-  const reply = readReply(joinReply('Sun. [[Dora|w]]"Coffee?"', ledger, form));
+  const reply = readReply(joinReply('Sun. [[Dora|w]]"Coffee?"', prompt, form));
   const { story, status } = splitStatus(reply.content);
   expect(story).toBe('Sun. "Coffee?"');
   expect(status.map((s) => s.value)).toEqual(["Flat, Ghent", "Wednesday, 08:15", "€900"]);
   expect(splitSuggestions(reply.content).suggestions).toEqual(form.suggestions);
   expect(reply.present).toEqual(["Dora"]);
   const plain = readReply(
-    joinReply("Sun.", [], { place: "Kitchen, Ghent", present: [], suggestions: ["a", "b", "c"] }),
+    joinReply(
+      "Sun.",
+      { ...prompt, ledger: [] },
+      { place: "Kitchen, Ghent", present: [], suggestions: ["a", "b", "c"] },
+    ),
   );
   expect(plain).toMatchObject({ place: "Kitchen, Ghent", present: [] });
   expect(splitSuggestions(plain.content).story).toBe("Sun.");
-  expect(joinReply("Sun.", [], null)).toBe("Sun.");
+  expect(joinReply("Sun.", { ...prompt, ledger: [] }, null)).toBe("Sun.");
 });
 
 test("the story stops where the model talks for the player", () => {
@@ -107,4 +120,34 @@ test("a list in the story or the ledger is no suggestion", () => {
   const sums =
     "Rain.\n\n---\n**Ledger**\n- **Income:** 5\n- **Expenses:**\n  - bread 1\n  - beer 2";
   expect(splitSuggestions(sums).suggestions).toEqual([]);
+});
+
+test("a garbled currency sign is put right, also in the next turn", () => {
+  expect(sameMoney("€2,450.00", "]==2,450.00")).toBe("€2,450.00");
+  expect(sameMoney("€2,450.00", "]==2,430.50")).toBe("€2,430.50");
+  expect(sameMoney("1200 BEF", "1150")).toBe("1150 BEF");
+  expect(sameMoney("€900", "€880 (wine)")).toBe("€880 (wine)");
+  expect(sameMoney("€900", "unchanged")).toBe("€900");
+  const garbled = {
+    role: "assistant" as const,
+    content: "Morning.\n\n---\n- **Location**: Flat\n- **Funds**: ]==880",
+  };
+  const { ledger } = localPrompt({ ...turn, chat: [...turn.chat, garbled] });
+  expect(ledger.find((l) => l.label === "Funds")?.value).toBe("€880");
+});
+
+test("who is there is never the player, nor somebody the story does not name", () => {
+  const who = {
+    people: ["Dora Vos", "Kim Lee"],
+    present: [],
+    persona: "Emil Maes, a student who lives with Dora Vos",
+  };
+  const story = "Dora pours coffee.";
+  expect(reallyPresent(["Emil Maes", "Dora Vos", "Kim Lee", "player"], story, who)).toEqual([
+    "Dora Vos",
+  ]);
+  expect(reallyPresent(["Kim Lee"], "She nods.", { ...who, present: ["Kim Lee"] })).toEqual([
+    "Kim Lee",
+  ]);
+  expect(onlyStory("You step out.\n\nPresent: Emil Maes")).toBe("You step out.");
 });

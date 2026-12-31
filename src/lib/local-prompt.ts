@@ -1,7 +1,7 @@
 import { withOocReminder } from "./ooc";
 import { scenePaceNote, type ScenePace } from "./scene-pace";
 import { splitStatus, type StatusLine } from "./status";
-import { splitPlace, splitPresent, withWitnesses } from "./witnesses";
+import { splitPlace, splitPresent } from "./witnesses";
 
 // What a small model on the player's computer gets for a turn. The usual prompt
 // is far too long for one: it loses the scene and the format. So this says the
@@ -21,6 +21,10 @@ interface LocalTurn {
   facts: string[];
   summary: string;
   cards: string;
+  /** The names on all cards. */
+  people: string[];
+  /** Who was in the last scene, when that is known. */
+  present?: string[];
   matters: string;
   rulings: string[];
   corrections: string[];
@@ -43,13 +47,11 @@ const tail = (text: string, room: number) =>
   text.length <= room ? text : `… ${text.slice(-room).replace(/^\S*\s+/, "")}`;
 const list = (lines: string[]) => lines.map((l) => `- ${l}`).join("\n");
 
-/** A message without its ledger, and the ledger apart. */
+/** A message with only its story, and the ledger apart. What a small model sees under earlier replies, it copies. */
 function apart(m: Message): { message: Message; story: string; status: StatusLine[] } {
   if (m.role !== "assistant") return { message: m, story: m.content, status: [] };
-  const { content, present } = splitPresent(m.content);
-  const { content: rest, place } = splitPlace(content);
-  const { story, status } = splitStatus(rest);
-  return { message: { ...m, content: withWitnesses(story, { present, place }) }, story, status };
+  const { story, status } = splitStatus(splitPlace(splitPresent(m.content).content).content);
+  return { message: { ...m, content: story }, story, status };
 }
 
 /** The newest messages that fit, and always the last one. */
@@ -69,6 +71,10 @@ export interface LocalPrompt {
   action: string;
   /** Asked after the story, in the same chat, so little has to be read again. */
   form: string;
+  /** Who may be in the scene without being named in it, and who is the player. */
+  people: string[];
+  present: string[];
+  persona: string;
   /** The ledger before this scene. Empty when the reply gets none. */
   ledger: StatusLine[];
 }
@@ -88,13 +94,18 @@ export function localPrompt(t: LocalTurn): LocalPrompt {
     parts.filter((p) => p.status.length > 0).at(-1)?.status ??
     (t.ledger ? splitStatus(`Ledger\n${t.ledger}`).status : []);
   const talk = t.pace === "talk";
-  const ledger = (talk ? [] : t.ledgerLabels).map((label) => ({
-    label,
-    value:
-      status
-        .find((s) => s.label.toLowerCase() === label.toLowerCase())
-        ?.value.replace(/\n/g, ", ") ?? "",
-  }));
+  const valueIn = (lines: StatusLine[], label: string) =>
+    lines.find((s) => s.label.toLowerCase() === label.toLowerCase())?.value.replace(/\n/g, ", ") ??
+    "";
+  // An earlier amount with its currency, in case the newest one lost it.
+  const priced = parts
+    .map((p) => valueIn(p.status, "Funds"))
+    .filter((v) => CURRENCY.test(v))
+    .at(-1);
+  const ledger = (talk ? [] : t.ledgerLabels).map((label) => {
+    const value = valueIn(status, label);
+    return { label, value: label === "Funds" && priced ? sameMoney(priced, value) : value };
+  });
 
   const system = `You are the storyteller of a roleplay for one player. The player is "you" in the story.
 
@@ -131,7 +142,7 @@ Copy each value, and change only what this scene changed. Money changes only whe
     : ""
 }
 - "place": where the scene ends, as "building or spot, town".
-- "present": the names of the others who are in this scene, without the player.
+- "present": the names of the others who are really in the same place as the player in this scene. Leave out the player, and people who are only thought of or mentioned. An empty list when the player is alone.
 - "suggestions": three different things the player could do or say next, at most 20 words each. Write each as the player's own message, in the first person and in the language of the story. At least one is a spoken line in quotation marks.`;
 
   const action = `NOTES FOR YOU, NOT PART OF THE STORY
@@ -157,6 +168,9 @@ Now write what happens next because of that message. Do not speak for the player
       { role: "user", content: action },
     ],
     action: t.action,
+    people: t.people,
+    present: t.present ?? [],
+    persona: t.setup.persona,
     form,
     ledger,
   };
@@ -182,10 +196,48 @@ const line = (value: unknown) =>
     : "";
 const lines = (value: unknown) => (Array.isArray(value) ? value.map(line).filter(Boolean) : []);
 
+const CURRENCY = /[€$£¥₤ƒ]|\b(?:EUR|USD|GBP|BEF|euros?|dollars?|pounds?|francs?|frank)\b/i;
+const AMOUNT = /-?\d[\d.,]*\d|-?\d/;
+
+/** The new amount written like the old one. A small model can garble the sign for the currency. */
+export function sameMoney(before: string, after: string): string {
+  const amount = AMOUNT.exec(after)?.[0];
+  if (!amount) return before;
+  return CURRENCY.test(before) && !CURRENCY.test(after) ? before.replace(AMOUNT, amount) : after;
+}
+
+/** The names from the form that can be right: never the player, and named in the story or already there. */
+export function reallyPresent(
+  names: string[],
+  story: string,
+  { people, present, persona }: Pick<LocalPrompt, "people" | "present" | "persona">,
+): string[] {
+  const words = (name: string): string[] => name.toLowerCase().match(/[\p{L}]{3,}/gu) ?? [];
+  const text = new Set(words(story));
+  const start = new Set(words(persona.slice(0, 80)));
+  return names.filter((name) => {
+    const known = people.some((p) => words(p).some((w) => words(name).includes(w)));
+    if (!known && (/^(you|(the )?player)$/i.test(name) || words(name).some((w) => start.has(w))))
+      return false;
+    return present.includes(name) || words(name).some((w) => text.has(w));
+  });
+}
+
+/** Only the story, also when the model wrote a ledger or a list of names under it. */
+export const onlyStory = (text: string): string =>
+  splitStatus(splitPlace(splitPresent(text).content).content).story.trim();
+
 /** The story and the form as one reply, in the format the rest of the app reads. */
-export function joinReply(story: string, before: StatusLine[], form: LocalForm | null): string {
-  const ledger = before
-    .map((l) => ({ ...l, value: line(form?.[l.label]) || l.value }))
+export function joinReply(
+  story: string,
+  prompt: Pick<LocalPrompt, "ledger" | "people" | "present" | "persona">,
+  form: LocalForm | null,
+): string {
+  const ledger = prompt.ledger
+    .map((l) => {
+      const value = line(form?.[l.label]) || l.value;
+      return { ...l, value: l.label === "Funds" && l.value ? sameMoney(l.value, value) : value };
+    })
     .filter((l) => l.value);
   const suggestions = lines(form?.suggestions);
   const place = line(form?.place);
@@ -197,7 +249,7 @@ export function joinReply(story: string, before: StatusLine[], form: LocalForm |
       ledger.length === 0 && place && `Place: ${place}`,
       form &&
         Array.isArray(form.present) &&
-        `Present: ${lines(form.present).join(", ") || "nobody"}`,
+        `Present: ${reallyPresent(lines(form.present), story, prompt).join(", ") || "nobody"}`,
     ]
       .filter(Boolean)
       .join("\n"),

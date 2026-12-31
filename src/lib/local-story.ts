@@ -1,6 +1,7 @@
 import {
   formSchema,
   joinReply,
+  onlyStory,
   withoutPlayerLines,
   type LocalForm,
   type LocalPrompt,
@@ -163,7 +164,7 @@ async function fillForm(messages: Message[], ledger: LocalPrompt["ledger"]) {
 /** A whole reply from the model on this computer: first the story, then the ledger and suggestions. */
 export async function tellLocal(prompt: LocalPrompt): Promise<string> {
   const told = await askLocal(prompt.messages, { stop: STOP });
-  const story = withoutPlayerLines(told.trim(), prompt.action);
+  const story = withoutPlayerLines(onlyStory(told) || told.trim(), prompt.action);
   const form = await fillForm(
     [
       ...prompt.messages,
@@ -172,5 +173,5 @@ export async function tellLocal(prompt: LocalPrompt): Promise<string> {
     ],
     prompt.ledger,
   );
-  return joinReply(story, prompt.ledger, form);
+  return joinReply(story, prompt, form);
 }

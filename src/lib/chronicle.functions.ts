@@ -293,6 +293,7 @@ export const prepareTurn = createServerFn({ method: "POST" })
       // The messages below show anything newer than the record.
       now: `As last recorded: ${world.currentDate || "date unknown"}, ${world.location || "place unknown"}, money ${world.netWorth || "unknown"} ${world.currency}. The last scene can be later.`,
       facts: world.keyFacts,
+      people: world.characters.map((c) => c.name),
       cards: sceneCharacters(world.characters, data.recentMessages, data.userMessage, scene && [...scene.present, ...scene.named]),
       matters: dealingsForStory(world.matters, world.leverage, scene),
       chat: data.recentMessages,
