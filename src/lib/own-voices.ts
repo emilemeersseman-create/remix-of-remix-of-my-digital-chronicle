@@ -14,6 +14,23 @@ const HEADER = 44;
 const NORMAL_RATE = 0.95;
 /** Sound to have ready before playing, so that it doesn't stutter. */
 const AHEAD = 0.25;
+/** Seconds to wait for more sound on a busy computer, at most. Silence is worse than a gap now and then. */
+const LONGEST_WAIT = 5;
+/** Letters a slow voice reads in a second. */
+const LETTERS = 11;
+
+/**
+ * Seconds of sound to have ready before playing. `pace` is how many seconds of
+ * sound the computer makes in one second, and `rate` how many are played.
+ */
+export function soundAhead(toCome: number, pace: number, rate: number): number {
+  const keepsUp = (pace * 0.85) / rate;
+  if (keepsUp >= 1) return AHEAD;
+  return Math.max(AHEAD, Math.min(LONGEST_WAIT * pace, (toCome * (1 - keepsUp)) / keepsUp));
+}
+
+/** Measured while the last text was made. */
+let pace = 2;
 
 /** Looks like a voice of the browser, so that menus and casting treat both alike. */
 export interface OwnVoice extends VoiceLike {
@@ -170,6 +187,7 @@ export function speakOwn(text: string, voice: OwnVoice, speed: number, say?: Del
   let finished = false;
   let failure: Error | null = null;
   let wake = () => {};
+  let made = 0;
 
   const fetching = (async () => {
     const response = await fetch(`${SERVER}/say`, {
@@ -181,11 +199,19 @@ export function speakOwn(text: string, voice: OwnVoice, speed: number, say?: Del
     if (!response.ok || !response.body) throw new Error("own-voice-failed");
     const read = sampleReader();
     const reader = response.body.getReader();
+    let since = 0;
+    let first = 0;
     for (;;) {
       const { done, value } = await reader.read();
       if (done) break;
       const samples = whisper ? whisper.push(read(value)) : read(value);
-      if (samples.length) pieces.push(samples);
+      if (samples.length) {
+        pieces.push(samples);
+        made += samples.length / RATE;
+        const now = performance.now() / 1000;
+        if (!since) [since, first] = [now, made];
+        else if (now - since > 0.5) pace = Math.max(0.05, (made - first) / (now - since));
+      }
       wake();
     }
     if (whisper) pieces.push(whisper.end());
@@ -212,7 +238,10 @@ export function speakOwn(text: string, voice: OwnVoice, speed: number, say?: Del
       for (let i = 0; !abort.signal.aborted;) {
         const waiting = pieces.length - i;
         const seconds = pieces.slice(i).reduce((sum, p) => sum + p.length, 0) / RATE;
-        if (waiting === 0 || (!last && !finished && seconds < AHEAD)) {
+        // At the start, and after the sound ran out: one pause is better than a stutter.
+        const silent = !last || next <= context.currentTime;
+        const ahead = () => soundAhead(Math.max(0, text.length / LETTERS - made), pace, rate);
+        if (waiting === 0 || (silent && !finished && seconds < ahead())) {
           if (finished) break;
           await new Promise<void>((resolve) => (wake = resolve));
           continue;

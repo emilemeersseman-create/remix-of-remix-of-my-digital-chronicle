@@ -208,6 +208,8 @@ const RETRIES = [250, 1200];
 const TOO_QUIET = 10_000;
 /** The program with the own voices loads a language the first time it is used. */
 const OWN_TOO_QUIET = 45_000;
+/** How many lines for own voices are made before their turn. */
+const PREPARED = 2;
 
 /**
  * Read the parts one after another. Edge's natural voices come over the
@@ -288,18 +290,22 @@ function speak(
       return false;
     };
 
+    const ask = (part: Part): Spoken | null => {
+      const voice = voiceFor(part);
+      if (!isOwn(voice)) return null;
+      const ready = spoken.find((s) => s.part === part);
+      if (ready) return ready.speech;
+      const speech = speakOwn(part.text, voice, state.rate, part.say);
+      spoken.push({ part, speech });
+      return speech;
+    };
+    /** Have the next lines for own voices made now, also while another voice still speaks. */
+    const prepare = (parts: Part[]) =>
+      parts.filter((part) => isOwn(voiceFor(part))).slice(0, PREPARED).forEach(ask);
+
     const ownPart = left.findIndex((part) => isOwn(voiceFor(part)));
     if (ownPart === 0) {
-      const ask = (part: Part): Spoken | null => {
-        const voice = voiceFor(part);
-        if (!isOwn(voice)) return null;
-        const ready = spoken.find((s) => s.part === part);
-        if (ready) return ready.speech;
-        const speech = speakOwn(part.text, voice, state.rate, part.say);
-        spoken.push({ part, speech });
-        return speech;
-      };
-      const [part, following] = left;
+      const [part, ...following] = left;
       listenFor();
       ask(part)!
         .play(() => {
@@ -307,7 +313,7 @@ function speak(
           clearTimeout(watch);
           ownSpeaking = true;
           showSpeaker(part);
-          if (following) ask(following);
+          prepare(following);
         })
         .then(
           () => {
@@ -357,6 +363,7 @@ function speak(
       return utterance;
     });
     listenFor();
+    prepare(left);
     for (const utterance of queue) window.speechSynthesis.speak(utterance);
   };
   begin();

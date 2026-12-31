@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { castable } from "./cast";
-import { isOwn, sampleReader, type OwnVoice } from "./own-voices";
+import { isOwn, sampleReader, type OwnVoice, soundAhead } from "./own-voices";
 import { selectFemaleVoice, voicesOf } from "./speech";
 
 const own = (lang: string): OwnVoice => ({
@@ -33,4 +33,13 @@ test("an own voice reads only when it is chosen, and only its own language", () 
   expect(isOwn(chosen) && chosen.lang).toBe("nl-NL");
   expect(voicesOf(voices, "en", "man")).toEqual([]);
   expect(castable(voices, "en", "woman")).toEqual([edge]);
+});
+
+test("a busy computer gets more sound ready before it plays, but never makes anyone wait long", () => {
+  expect(soundAhead(10, 2.4, 1)).toBe(0.25);
+  expect(soundAhead(4, 1, 1)).toBeGreaterThan(0.5);
+  // Five seconds of waiting.
+  expect(soundAhead(20, 0.4, 1)).toBeCloseTo(2);
+  // Nothing is left to be made.
+  expect(soundAhead(0, 0.3, 1)).toBe(0.25);
 });
