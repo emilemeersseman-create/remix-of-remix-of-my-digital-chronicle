@@ -272,23 +272,37 @@ function turnNotes(data: z.infer<typeof turnInputSchema>): string {
     .join("\n\n");
 }
 
+/** Everything the storyteller gets for a turn, in words. */
+function turnMessages(data: z.infer<typeof turnInputSchema>): z.infer<typeof messageSchema>[] {
+  return [
+    { role: "system", content: systemPrompt(data.setup, data.summary, data.world, data.pictureNotes) },
+    ...data.recentMessages,
+    { role: "user", content: withTurnNotes(turnNotes(data), withOocReminder(data.userMessage)) },
+  ];
+}
+
+/** The same turn for a model on the player's computer, which only the browser can reach. No AI is asked here. */
+export const prepareTurn = createServerFn({ method: "POST" })
+  .inputValidator((d: unknown) => turnInputSchema.parse(d))
+  .handler(({ data }) => ({ messages: turnMessages(data) }));
+
 export const playTurn = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => turnInputSchema.parse(d))
   .handler(async ({ data }) => {
-    const action = withTurnNotes(turnNotes(data), withOocReminder(data.userMessage));
-    const messages = [
-      { role: "system", content: systemPrompt(data.setup, data.summary, data.world, data.pictureNotes) },
-      ...data.recentMessages,
-      {
-        role: "user",
-        content: data.images.length
-          ? [
-              { type: "text", text: action },
+    const written = turnMessages(data);
+    const action = written[written.length - 1];
+    const messages = data.images.length
+      ? [
+          ...written.slice(0, -1),
+          {
+            role: "user",
+            content: [
+              { type: "text", text: action.content },
               ...data.images.map((url) => ({ type: "image_url", image_url: { url } })),
-            ]
-          : action,
-      },
-    ];
+            ],
+          },
+        ]
+      : written;
 
     const json = await askStory("story", { messages, stream: false }, { low: true });
     const narration: string = json.choices?.[0]?.message?.content ?? "";

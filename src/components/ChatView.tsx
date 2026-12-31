@@ -2,7 +2,8 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import { useServerFn } from "@tanstack/react-start";
 import { ImagePlus, X } from "lucide-react";
-import { playTurn, compressAndUpdate, describePicture, fillCharacters, paintScene } from "@/lib/chronicle.functions";
+import { useRunTurn } from "@/hooks/use-run-turn";
+import { compressAndUpdate, describePicture, fillCharacters, paintScene } from "@/lib/chronicle.functions";
 import { nextCardBatch, promptMessages, shouldRecord, unrecordedMessages } from "@/lib/memory";
 import { branch, branchTitle, rereadCost } from "@/lib/branches";
 import { correctionsSince } from "@/lib/edits";
@@ -77,7 +78,7 @@ export function ChatView({ campaign, onUpdate, onChange, busy: loading, onBusy, 
   const scrollRef = useRef<HTMLDivElement>(null);
   const openerSent = useRef(false); // effects run twice in development
 
-  const runTurn = useServerFn(playTurn);
+  const runTurn = useRunTurn();
   const runCompress = useServerFn(compressAndUpdate);
   const runDescribe = useServerFn(describePicture);
   const runFill = useServerFn(fillCharacters);

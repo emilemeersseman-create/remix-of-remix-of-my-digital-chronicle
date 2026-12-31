@@ -2,8 +2,14 @@ import { afterEach, expect, mock, test } from "bun:test";
 
 let choice: string | undefined;
 mock.module("@tanstack/react-start/server", () => ({ getRequestHeader: () => choice }));
-const { OPENROUTER_MODELS, askStory, googleProblem, openRouterProblem, silentProblem } =
-  await import("./gateway");
+const {
+  GOOGLE_MODELS,
+  OPENROUTER_MODELS,
+  askStory,
+  googleProblem,
+  openRouterProblem,
+  silentProblem,
+} = await import("./gateway");
 
 const real = globalThis.fetch;
 afterEach(() => {
@@ -50,19 +56,14 @@ test("without an own key, Lovable is asked as before", async () => {
 test("with an own key, Google is asked, and Lovable never steps in by itself", async () => {
   process.env.LOVABLE_API_KEY = "lovable-key";
   process.env.GEMINI_API_KEY = " own-key\n";
-  const sent = answer(
-    Response.json({ ok: 1 }),
-    new Response("GenerateRequestsPerDayPerProjectPerModel", { status: 429 }),
-  );
+  const usedUp = () => new Response("GenerateRequestsPerDayPerProjectPerModel", { status: 429 });
+  const sent = answer(Response.json({ ok: 1 }), usedUp(), usedUp(), usedUp());
   await askStory("test", { messages: [] });
   await expect(askStory("test", { messages: [] })).rejects.toThrow("limit for today");
-  expect(sent.map((s) => [s.url, s.key, s.model])).toEqual(
-    Array(2).fill([
-      "generativelanguage.googleapis.com",
-      "Bearer own-key",
-      "gemini-3-flash-preview",
-    ]),
+  expect(sent.map((s) => [s.url, s.key])).toEqual(
+    Array(4).fill(["generativelanguage.googleapis.com", "Bearer own-key"]),
   );
+  expect(sent.map((s) => s.model)).toEqual([GOOGLE_MODELS[0], ...GOOGLE_MODELS]);
 });
 
 test("every Google problem starts with a word the screens recognise", () => {
@@ -120,4 +121,24 @@ test("OpenRouter's problems reach the player, also inside an answer that looks f
   expect(openRouterProblem(404, "No endpoints found matching your data policy")).toContain(
     "privacy",
   );
+});
+
+test("a used up Google model hands over to the next one, a wrong key does not", async () => {
+  process.env.GEMINI_API_KEY = "own-key";
+  const sent = answer(new Response("PerDay", { status: 429 }), Response.json({ ok: 2 }));
+  expect(await askStory("test", { messages: [] })).toEqual({ ok: 2 });
+  expect(sent.map((s) => s.model)).toEqual(GOOGLE_MODELS.slice(0, 2));
+  const wrong = answer(new Response("API key not valid", { status: 400 }));
+  await expect(askStory("test", { messages: [] })).rejects.toThrow("did not accept your key");
+  expect(wrong).toHaveLength(1);
+});
+
+test("beside a model on this computer, the rest goes to an own key and never to Lovable", async () => {
+  process.env.LOVABLE_API_KEY = "lovable-key";
+  choice = "local";
+  await expect(askStory("test", { messages: [] })).rejects.toThrow("OpenRouter has no key yet");
+  process.env.GEMINI_API_KEY = "own-key";
+  const sent = answer(Response.json({ ok: 1 }));
+  await askStory("test", { messages: [] });
+  expect(sent[0].url).toBe("generativelanguage.googleapis.com");
 });

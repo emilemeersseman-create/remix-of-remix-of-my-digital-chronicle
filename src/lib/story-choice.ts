@@ -5,17 +5,19 @@ import { createMiddleware } from "@tanstack/react-start";
 export const CHOICE_HEADER = "x-story-ai";
 const SAVED = "story-ai";
 
-/** "google" and "openrouter" use the player's own keys. Without a Google key on the server, Lovable is used instead. */
-export type StoryAi = "google" | "openrouter" | "lovable";
+/** "google" and "openrouter" use the player's own keys. Without a Google key on the server, Lovable is used instead.
+ * "local" is a model on the player's own computer, for the story only (`local-story.ts`). */
+export type StoryAi = "google" | "openrouter" | "local" | "lovable";
 
 const listeners = new Set<() => void>();
 let current: StoryAi | undefined;
 
-function read(): StoryAi {
+export function storyAiNow(): StoryAi {
   if (typeof window === "undefined") return "google";
   try {
     const saved = localStorage.getItem(SAVED);
-    current ??= saved === "lovable" || saved === "openrouter" ? saved : "google";
+    current ??=
+      saved === "lovable" || saved === "openrouter" || saved === "local" ? saved : "google";
   } catch {
     current ??= "google";
   }
@@ -38,12 +40,12 @@ export function useStoryAi(): StoryAi {
       listeners.add(l);
       return () => listeners.delete(l);
     },
-    read,
+    storyAiNow,
     () => "google",
   );
 }
 
 /** Sends the choice along with every call to the server. */
 export const sendStoryChoice = createMiddleware({ type: "function" }).client(({ next }) =>
-  next({ headers: { [CHOICE_HEADER]: read() } }),
+  next({ headers: { [CHOICE_HEADER]: storyAiNow() } }),
 );
