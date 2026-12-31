@@ -11,6 +11,7 @@ import {
   mergeMatters,
 } from "./dealings";
 import { askStory, silentProblem, withTurnNotes } from "./gateway";
+import { localMessages } from "./local-prompt";
 import { openBoxesRule, pastSection, withOpenBoxes } from "./setup-text";
 import { forget } from "./edits";
 import { namingNote } from "./names";
@@ -281,10 +282,26 @@ function turnMessages(data: z.infer<typeof turnInputSchema>): z.infer<typeof mes
   ];
 }
 
-/** The same turn for a model on the player's computer, which only the browser can reach. No AI is asked here. */
+/** The same turn, in fewer words, for a model on the player's computer, which only the browser can reach. No AI is asked here. */
 export const prepareTurn = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => turnInputSchema.parse(d))
-  .handler(({ data }) => ({ messages: turnMessages(data) }));
+  .handler(({ data }) => {
+    const { world } = data;
+    const scene = sceneFor(world.characters, data.present, data.userMessage);
+    const messages = localMessages({
+      ...data,
+      // The messages below show anything newer than the record.
+      now: `As last recorded: ${world.currentDate || "date unknown"}, ${world.location || "place unknown"}, money ${world.netWorth || "unknown"} ${world.currency}. The last scene can be later.`,
+      facts: world.keyFacts,
+      cards: sceneCharacters(world.characters, data.recentMessages, data.userMessage, scene && [...scene.present, ...scene.named]),
+      matters: dealingsForStory(world.matters, world.leverage, scene),
+      chat: data.recentMessages,
+      action: data.userMessage,
+      pace: data.scenePace,
+      ledgerLabels: [],
+    });
+    return { messages };
+  });
 
 export const playTurn = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => turnInputSchema.parse(d))

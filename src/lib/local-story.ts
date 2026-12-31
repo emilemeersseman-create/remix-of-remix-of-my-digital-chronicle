@@ -126,5 +126,6 @@ export async function askLocal(messages: Message[]): Promise<string> {
     throw new Error(
       'Your own model gave no answer. Try again, or choose another AI under "AI" at the top.',
     );
-  return text;
+  // A small model sometimes copies the blanks of the format instead of filling them in.
+  return text.replace(/^.*<[a-z][^<>\n]{5,}>.*$\n?/gim, "");
 }
